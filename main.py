@@ -39,14 +39,19 @@ async def api_upgrade(req: UpgradeRequest):
     if balance < cost:
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
     
-    user_balances[user_id] -= cost
-    new_balance = user_balances[user_id]
     
-    if random.random() < 0.5:
-        return {"success": True, "message": "🎉 УСПЕХ! Предмет улучшен!", "balance": new_balance}
-    else:
-        return {"success": False, "message": "💥 НЕУДАЧА! Предмет сгорел.", "balance": new_balance}
+# Списываем 10 звезд за попытку
+user_balances[user_id] -= cost
 
+if random.random() < 0.5:
+    # Если успех - начисляем 30 звезд
+    user_balances[user_id] += 30
+    new_balance = user_balances[user_id]
+    return {"success": True, "message": "🎉 УСПЕХ! Вы выиграли 30 ⭐", "balance": new_balance}
+else:
+    # Если неудача - звезды просто остаются списанными
+    new_balance = user_balances[user_id]
+    return {"success": False, "message": "💥 НЕУДАЧА! Вы потеряли 10 ⭐", "balance": new_balance}
 # --- КОМАНДЫ БОТА ---
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
