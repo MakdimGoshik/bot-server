@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart, Command
-from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery
 
 # ВАЖНО: Вставьте сюда ваш токен от BotFather!
 BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
@@ -17,17 +17,19 @@ BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
-# Ссылка на базу данных берется из настроек Render
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# Список предметов
+# Список предметов для рынка
 ITEMS = {
     "diamond": {"name": "Алмаз 💎", "price": 100},
     "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 500},
-    "crown": {"name": "Корона 👑", "price": 1000},
+    "crown": {"name": "Snopp Dog", "price": 700},
+    "rose": {"name": "Роза 🌹", "price": 25},
+    "bear": {"name": "Мишка 🧸", "price": 15},
+    "rocket": {"name": "Ракета 🚀", "price": 50},
 }
 
-# --- РАБОТА С БАЗОЙ ДАННЫХ (POSTGRESQL) ---
+# --- РАБОТА С БАЗОЙ ДАННЫХ ---
 def init_db():
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
@@ -73,20 +75,39 @@ def add_item_to_inventory(user_id, item_id):
     cursor.close()
     conn.close()
 
+def buy_item(user_id, item_id, price):
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT balance FROM users WHERE user_id = %s', (user_id,))
+    row = cursor.fetchone()
+    balance = row[0] if row else 0
+    
+    if balance >= price:
+        new_balance = balance - price
+        cursor.execute('UPDATE users SET balance = %s WHERE user_id = %s', (new_balance, user_id))
+        conn.commit()
+        cursor.close()
+        conn.close()
+        
+        add_item_to_inventory(user_id, item_id)
+        return True, new_balance
+    else:
+        cursor.close()
+        conn.close()
+        return False, balance
+
 init_db()
 
-# --- ВЕБ-СЕРВЕР ДЛЯ САЙТА ---
+# --- ВЕБ-СЕРВЕР ---
 app = FastAPI()
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
-)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 class UpgradeRequest(BaseModel):
     user_id: int
     chance: int
     bet: int
     item_id: str
+    mode: str
 
 @app.get("/api/balance/{user_id}")
 async def api_get_balance(user_id: int):
@@ -106,38 +127,27 @@ async def api_upgrade(req: UpgradeRequest):
     if balance < bet:
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
     
-    # Списываем ставку
     balance -= bet
     update_balance(user_id, balance)
     
-    # Рассчитываем выигрыш
     payout = int((bet * (100 / chance)) * 0.9)
     if payout <= bet: payout = bet + 1 
 
-    # Крутим рандом
     if random.random() < (chance / 100.0):
         balance += payout
         update_balance(user_id, balance)
-        return {
-            "success": True, 
-            "message": f"🎉 УСПЕХ! Вы выиграли {payout} ⭐", 
-            "balance": balance, 
-            "payout": payout
-        }
+        return {"success": True, "message": f"🎉 УСПЕХ! Вы выиграли {payout} ⭐", "balance": balance, "payout": payout}
     else:
-        return {
-            "success": False, 
-            "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", 
-            "balance": balance,
-            "payout": 0
-        }
+        return {"success": False, "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", "balance": balance, "payout": 0}
+
 # --- КОМАНДЫ БОТА ---
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="🎁 Пополнить"), KeyboardButton(text="💰 Баланс")],
-            [KeyboardButton(text="🎒 Инвентарь"), KeyboardButton(text="📢 Канал")]
+            [KeyboardButton(text="🎒 Инвентарь"), KeyboardButton(text="🛒 Рынок")],
+            [KeyboardButton(text="📢 Канал")]
         ],
         resize_keyboard=True
     )
@@ -158,20 +168,44 @@ async def btn_inventory(message: Message):
     conn.close()
     
     if not items:
-        await message.answer("Ваш инвентарь пуст. Скорее крутите колесо!")
+        await message.answer("Ваш инвентарь пуст. Скорее купите что-нибудь на рынке!")
     else:
         text = "🎒 Ваш инвентарь:\n\n"
         for item_id, qty in items:
             text += f"• {ITEMS[item_id]['name']} — {qty} шт.\n"
         await message.answer(text)
 
+@dp.message(lambda message: message.text == "🛒 Рынок")
+async def btn_market(message: Message):
+    text = "🛒 **Добро пожаловать на рынок!**\n\nВыберите подарок, чтобы купить его за звезды. После покупки он появится в вашем инвентаре.\n\n"
+    keyboard_buttons = []
+    for item_id, info in ITEMS.items():
+        text += f"• {info['name']} — {info['price']} ⭐\n"
+        keyboard_buttons.append([InlineKeyboardButton(text=f"Купить {info['name']} за {info['price']}⭐", callback_data=f"buy_{item_id}")])
+    
+    inline_kb = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
+    await message.answer(text, reply_markup=inline_kb, parse_mode="Markdown")
+
+@dp.callback_query(lambda call: call.data.startswith('buy_'))
+async def process_buy(call: CallbackQuery):
+    await call.answer()
+    item_id = call.data.split('_')[1]
+    
+    if item_id not in ITEMS:
+        return
+        
+    item = ITEMS[item_id]
+    user_id = call.from_user.id
+    success, new_balance = buy_item(user_id, item_id, item['price'])
+    
+    if success:
+        await call.message.answer(f"✅ Вы успешно купили {item['name']} за {item['price']} ⭐!\nТеперь он в вашем инвентаре.\nБаланс: {new_balance} ⭐")
+    else:
+        await call.message.answer(f"❌ Недостаточно звезд! Вам нужно {item['price']} ⭐, а у вас {new_balance} ⭐.")
+
 @dp.message(lambda message: message.text == "🎁 Пополнить")
 async def btn_topup(message: Message):
-    await bot.send_invoice(
-        chat_id=message.chat.id, title="Пополнение", description="Покупка 50 звезд",
-        payload="topup_50", provider_token="", currency="XTR",
-        prices=[LabeledPrice(label="Звезды", amount=50)]
-    )
+    await bot.send_invoice(chat_id=message.chat.id, title="Пополнение", description="Покупка 50 звезд", payload="topup_50", provider_token="", currency="XTR", prices=[LabeledPrice(label="Звезды", amount=50)])
 
 @dp.message(lambda message: message.text == "📢 Канал")
 async def btn_channel(message: Message):
@@ -202,10 +236,7 @@ async def main():
     await bot.delete_webhook(drop_pending_updates=True)
     config = uvicorn.Config(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), log_level="info")
     server = uvicorn.Server(config)
-    await asyncio.gather(
-        dp.start_polling(bot),
-        server.serve()
-    )
+    await asyncio.gather(dp.start_polling(bot), server.serve())
 
 if __name__ == "__main__":
     asyncio.run(main())
