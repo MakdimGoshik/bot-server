@@ -26,33 +26,43 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Теперь сервер принимает еще и ставку (bet)
 class UpgradeRequest(BaseModel):
     user_id: int
+    chance: int
+    bet: int 
 
 # --- API ЭНДПОИНТ ДЛЯ АПГРЕЙДА ---
 @app.post("/api/upgrade")
 async def api_upgrade(req: UpgradeRequest):
     user_id = req.user_id
-    cost = 10
-    win_chance = 0.7 # <--- ВОТ ЗДЕСЬ ЗАДАЕТСЯ ШАНС (0.7 = 70%)
+    
+    # Ограничиваем шанс от 1% до 70%, а ставку от 1 до 5000
+    chance = max(1, min(req.chance, 70)) 
+    bet = max(1, min(req.bet, 5000))
     
     balance = user_balances.get(user_id, 0)
-    if balance < cost:
-        return {"success": False, "message": "Недостаточно звезд!", "balance": balance, "chance": int(win_chance * 100)}
+    if balance < bet:
+        return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
     
-    # Списываем 10 звезд за попытку
-    user_balances[user_id] -= cost
+    # Списываем ставку
+    user_balances[user_id] -= bet
     
-    if random.random() < win_chance:
-        # Если успех - начисляем 20 звезд
-        user_balances[user_id] += 20
-        new_balance = user_balances[user_id]
-        return {"success": True, "message": "🎉 УСПЕХ! Вы выиграли 20 ⭐", "balance": new_balance, "chance": int(win_chance * 100)}
-    else:
-        # Если неудача
-        new_balance = user_balances[user_id]
-        return {"success": False, "message": "💥 НЕУДАЧА! Вы потеряли 10 ⭐", "balance": new_balance, "chance": int(win_chance * 100)}
+    # РАСЧЕТ ВЫИГРЫША: Чем ниже шанс, тем выше награда
+    payout = int((bet * (100 / chance)) * 0.9)
+    if payout <= bet: 
+        payout = bet + 1 
 
+    # Крутим рандом
+    if random.random() < (chance / 100.0):
+        # Успех
+        user_balances[user_id] += payout
+        new_balance = user_balances[user_id]
+        return {"success": True, "message": f"🎉 УСПЕХ! Вы выиграли {payout} ⭐", "balance": new_balance, "payout": payout}
+    else:
+        # Неудача
+        new_balance = user_balances[user_id]
+        return {"success": False, "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", "balance": new_balance, "payout": 0}
 
 # --- КОМАНДЫ БОТА ---
 @dp.message(CommandStart())
@@ -66,8 +76,8 @@ async def cmd_balance(message: Message):
 @dp.message(Command("addstars"))
 async def cmd_addstars(message: Message):
     user_id = message.from_user.id
-    user_balances[user_id] = user_balances.get(user_id, 0) + 100
-    await message.answer(f"🎁 Начислено 100 звезд!\nТвой баланс: {user_balances[user_id]} ⭐")
+    user_balances[user_id] = user_balances.get(user_id, 0) + 5000 # Дадим 5000 для тестов!
+    await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {user_balances[user_id]} ⭐")
 
 @dp.message(Command("topup"))
 async def cmd_topup(message: Message):
