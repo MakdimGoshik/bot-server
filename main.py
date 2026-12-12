@@ -2,6 +2,7 @@ import asyncio
 import random
 import os
 import uvicorn
+import sqlite3
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -15,69 +16,100 @@ BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
-user_balances = {}
+
+# --- РАБОТА С БАЗОЙ ДАННЫХ ---
+def init_db():
+    conn = sqlite3.connect('game.db')
+    cursor = conn.cursor()
+    # Создаем таблицу, если ее еще нет
+    cursor.execute('''CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, balance INTEGER)''')
+    conn.commit()
+    conn.close()
+
+def get_balance(user_id):
+    conn = sqlite3.connect('game.db')
+    cursor = conn.cursor()
+    cursor.execute('SELECT balance FROM users WHERE user_id = ?', (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if row:
+        return row[0]
+    else:
+        # Если игрока нет, создаем его с балансом 0
+        conn = sqlite3.connect('game.db')
+        cursor = conn.cursor()
+        cursor.execute('INSERT INTO users (user_id, balance) VALUES (?, ?)', (user_id, 0))
+        conn.commit()
+        conn.close()
+        return 0
+
+def update_balance(user_id, new_balance):
+    conn = sqlite3.connect('game.db')
+    cursor = conn.cursor()
+    cursor.execute('UPDATE users SET balance = ? WHERE user_id = ?', (new_balance, user_id))
+    conn.commit()
+    conn.close()
+
+# Инициализируем базу при запуске
+init_db()
 
 # --- ИНИЦИАЛИЗАЦИЯ ВЕБ-СЕРВЕРА ---
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"], 
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
 )
 
-# Теперь сервер принимает еще и ставку (bet)
 class UpgradeRequest(BaseModel):
     user_id: int
     chance: int
     bet: int 
 
-# --- API ЭНДПОИНТ ДЛЯ АПГРЕЙДА ---
+@app.get("/api/balance/{user_id}")
+async def api_get_balance(user_id: int):
+    return {"balance": get_balance(user_id)}
+
 @app.post("/api/upgrade")
 async def api_upgrade(req: UpgradeRequest):
     user_id = req.user_id
-    
-    # Ограничиваем шанс от 1% до 70%, а ставку от 1 до 5000
     chance = max(1, min(req.chance, 70)) 
     bet = max(1, min(req.bet, 5000))
     
-    balance = user_balances.get(user_id, 0)
+    balance = get_balance(user_id)
     if balance < bet:
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
     
     # Списываем ставку
-    user_balances[user_id] -= bet
+    balance -= bet
+    update_balance(user_id, balance)
     
-    # РАСЧЕТ ВЫИГРЫША: Чем ниже шанс, тем выше награда
     payout = int((bet * (100 / chance)) * 0.9)
-    if payout <= bet: 
-        payout = bet + 1 
+    if payout <= bet: payout = bet + 1 
 
-    # Крутим рандом
     if random.random() < (chance / 100.0):
         # Успех
-        user_balances[user_id] += payout
-        new_balance = user_balances[user_id]
-        return {"success": True, "message": f"🎉 УСПЕХ! Вы выиграли {payout} ⭐", "balance": new_balance, "payout": payout}
+        balance += payout
+        update_balance(user_id, balance)
+        return {"success": True, "message": f"🎉 УСПЕХ! Вы выиграли {payout} ⭐", "balance": balance, "payout": payout}
     else:
         # Неудача
-        new_balance = user_balances[user_id]
-        return {"success": False, "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", "balance": new_balance, "payout": 0}
+        return {"success": False, "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", "balance": balance, "payout": 0}
 
 # --- КОМАНДЫ БОТА ---
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
-    await message.answer(f"Привет, {message.from_user.first_name}!\nТвой баланс: {user_balances.get(message.from_user.id, 0)} ⭐")
+    await message.answer(f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(message.from_user.id)} ⭐")
 
 @dp.message(Command("balance"))
 async def cmd_balance(message: Message):
-    await message.answer(f"Ваш баланс: {user_balances.get(message.from_user.id, 0)} ⭐")
+    await message.answer(f"Ваш баланс: {get_balance(message.from_user.id)} ⭐")
 
 @dp.message(Command("addstars"))
 async def cmd_addstars(message: Message):
     user_id = message.from_user.id
-    user_balances[user_id] = user_balances.get(user_id, 0) + 5000 # Дадим 5000 для тестов!
-    await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {user_balances[user_id]} ⭐")
+    new_balance = get_balance(user_id) + 5000
+    update_balance(user_id, new_balance)
+    await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {new_balance} ⭐")
 
 @dp.message(Command("topup"))
 async def cmd_topup(message: Message):
@@ -95,8 +127,9 @@ async def process_pre_checkout(query: PreCheckoutQuery):
 async def payment_received(message: Message):
     amount = message.successful_payment.total_amount
     user_id = message.from_user.id
-    user_balances[user_id] = user_balances.get(user_id, 0) + amount
-    await message.answer(f"✅ Вы пополнили баланс на {amount} звезд!\nБаланс: {user_balances[user_id]} ⭐")
+    new_balance = get_balance(user_id) + amount
+    update_balance(user_id, new_balance)
+    await message.answer(f"✅ Вы пополнили баланс на {amount} звезд!\nБаланс: {new_balance} ⭐")
 
 # --- ЗАПУСК ---
 async def main():
