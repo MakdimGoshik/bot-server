@@ -34,23 +34,25 @@ class UpgradeRequest(BaseModel):
 async def api_upgrade(req: UpgradeRequest):
     user_id = req.user_id
     cost = 10
+    win_chance = 0.7 # <--- ВОТ ЗДЕСЬ ЗАДАЕТСЯ ШАНС (0.7 = 70%)
     
     balance = user_balances.get(user_id, 0)
     if balance < cost:
-        return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
+        return {"success": False, "message": "Недостаточно звезд!", "balance": balance, "chance": int(win_chance * 100)}
     
     # Списываем 10 звезд за попытку
     user_balances[user_id] -= cost
     
-    if random.random() < 0.5:
-        # Если успех - начисляем 30 звезд
-        user_balances[user_id] += 30
+    if random.random() < win_chance:
+        # Если успех - начисляем 20 звезд
+        user_balances[user_id] += 20
         new_balance = user_balances[user_id]
-        return {"success": True, "message": "🎉 УСПЕХ! Вы выиграли 30 ⭐", "balance": new_balance}
+        return {"success": True, "message": "🎉 УСПЕХ! Вы выиграли 20 ⭐", "balance": new_balance, "chance": int(win_chance * 100)}
     else:
-        # Если неудача - звезды просто остаются списанными
+        # Если неудача
         new_balance = user_balances[user_id]
-        return {"success": False, "message": "💥 НЕУДАЧА! Вы потеряли 10 ⭐", "balance": new_balance}
+        return {"success": False, "message": "💥 НЕУДАЧА! Вы потеряли 10 ⭐", "balance": new_balance, "chance": int(win_chance * 100)}
+
 
 # --- КОМАНДЫ БОТА ---
 @dp.message(CommandStart())
