@@ -2,7 +2,7 @@ import asyncio
 import random
 import os
 import uvicorn
-import sqlite3
+import psycopg2
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -17,40 +17,65 @@ BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
-# --- РАБОТА С БАЗОЙ ДАННЫХ ---
+# Ссылка на базу данных берется из настроек Render
+DATABASE_URL = os.environ.get("DATABASE_URL")
+
+# Список предметов
+ITEMS = {
+    "diamond": {"name": "Алмаз 💎"},
+    "ice_cream": {"name": "Vice Ice Cream 🍦"},
+    "crown": {"name": "Корона 👑"},
+}
+
+# --- РАБОТА С БАЗОЙ ДАННЫХ (POSTGRESQL) ---
 def init_db():
-    conn = sqlite3.connect('game.db')
+    conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
-    cursor.execute('''CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, balance INTEGER)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance INTEGER)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS inventory (user_id BIGINT, item_id TEXT, quantity INTEGER, PRIMARY KEY (user_id, item_id))''')
     conn.commit()
+    cursor.close()
     conn.close()
 
 def get_balance(user_id):
-    conn = sqlite3.connect('game.db')
+    conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
-    cursor.execute('SELECT balance FROM users WHERE user_id = ?', (user_id,))
+    cursor.execute('SELECT balance FROM users WHERE user_id = %s', (user_id,))
     row = cursor.fetchone()
-    conn.close()
     if row:
-        return row[0]
+        balance = row[0]
     else:
-        conn = sqlite3.connect('game.db')
-        cursor = conn.cursor()
-        cursor.execute('INSERT INTO users (user_id, balance) VALUES (?, ?)', (user_id, 0))
+        cursor.execute('INSERT INTO users (user_id, balance) VALUES (%s, %s)', (user_id, 0))
         conn.commit()
-        conn.close()
-        return 0
+        balance = 0
+    cursor.close()
+    conn.close()
+    return balance
 
 def update_balance(user_id, new_balance):
-    conn = sqlite3.connect('game.db')
+    conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
-    cursor.execute('UPDATE users SET balance = ? WHERE user_id = ?', (new_balance, user_id))
+    cursor.execute('UPDATE users SET balance = %s WHERE user_id = %s', (new_balance, user_id))
     conn.commit()
+    cursor.close()
+    conn.close()
+
+def add_item_to_inventory(user_id, item_id):
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT quantity FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+    row = cursor.fetchone()
+    if row:
+        cursor.execute('UPDATE inventory SET quantity = quantity + 1 WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+    else:
+        cursor.execute('INSERT INTO inventory (user_id, item_id, quantity) VALUES (%s, %s, 1)', (user_id, item_id))
+    conn.commit()
+    cursor.close()
     conn.close()
 
 init_db()
 
-# --- ИНИЦИАЛИЗАЦИЯ ВЕБ-СЕРВЕРА ---
+# --- ВЕБ-СЕРВЕР ДЛЯ САЙТА ---
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
@@ -60,11 +85,16 @@ app.add_middleware(
 class UpgradeRequest(BaseModel):
     user_id: int
     chance: int
-    bet: int 
+    bet: int
+    item_id: str
 
 @app.get("/api/balance/{user_id}")
 async def api_get_balance(user_id: int):
     return {"balance": get_balance(user_id)}
+
+@app.get("/api/items")
+async def api_get_items():
+    return {"items": ITEMS}
 
 @app.post("/api/upgrade")
 async def api_upgrade(req: UpgradeRequest):
@@ -79,43 +109,55 @@ async def api_upgrade(req: UpgradeRequest):
     balance -= bet
     update_balance(user_id, balance)
     
-    payout = int((bet * (100 / chance)) * 0.9)
-    if payout <= bet: payout = bet + 1 
-
     if random.random() < (chance / 100.0):
-        balance += payout
-        update_balance(user_id, balance)
-        return {"success": True, "message": f"🎉 УСПЕХ! Вы выиграли {payout} ⭐", "balance": balance, "payout": payout}
+        won_item_id = random.choice(list(ITEMS.keys()))
+        add_item_to_inventory(user_id, won_item_id)
+        return {
+            "success": True, 
+            "message": f"🎉 УСПЕХ! Вы выиграли {ITEMS[won_item_id]['name']}!", 
+            "balance": balance, 
+            "item_won": ITEMS[won_item_id]['name']
+        }
     else:
-        return {"success": False, "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", "balance": balance, "payout": 0}
+        return {
+            "success": False, 
+            "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", 
+            "balance": balance
+        }
 
 # --- КОМАНДЫ БОТА ---
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
-    # Создаем клавиатуру
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
-            [
-                KeyboardButton(text="🎁 Пополнить"), 
-                KeyboardButton(text="💰 Баланс")
-            ],
-            [
-                KeyboardButton(text="📢 Канал")
-            ]
+            [KeyboardButton(text="🎁 Пополнить"), KeyboardButton(text="💰 Баланс")],
+            [KeyboardButton(text="🎒 Инвентарь"), KeyboardButton(text="📢 Канал")]
         ],
         resize_keyboard=True
     )
-    
-    # Отправляем сообщение ВМЕСТЕ с клавиатурой
-    await message.answer(
-        f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(message.from_user.id)} ⭐",
-        reply_markup=keyboard
-    )
+    await message.answer(f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(message.from_user.id)} ⭐", reply_markup=keyboard)
 
-# Обработчики кнопок
 @dp.message(lambda message: message.text == "💰 Баланс")
 async def btn_balance(message: Message):
     await message.answer(f"Ваш баланс: {get_balance(message.from_user.id)} ⭐")
+
+@dp.message(lambda message: message.text == "🎒 Инвентарь")
+async def btn_inventory(message: Message):
+    user_id = message.from_user.id
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT item_id, quantity FROM inventory WHERE user_id = %s', (user_id,))
+    items = cursor.fetchall()
+    cursor.close()
+    conn.close()
+    
+    if not items:
+        await message.answer("Ваш инвентарь пуст. Скорее крутите колесо!")
+    else:
+        text = "🎒 Ваш инвентарь:\n\n"
+        for item_id, qty in items:
+            text += f"• {ITEMS[item_id]['name']} — {qty} шт.\n"
+        await message.answer(text)
 
 @dp.message(lambda message: message.text == "🎁 Пополнить")
 async def btn_topup(message: Message):
@@ -129,24 +171,12 @@ async def btn_topup(message: Message):
 async def btn_channel(message: Message):
     await message.answer("Подписывайтесь на наш канал: https://t.me/Makdim_shop_bot_kanal")
 
-@dp.message(Command("balance"))
-async def cmd_balance(message: Message):
-    await message.answer(f"Ваш баланс: {get_balance(message.from_user.id)} ⭐")
-
 @dp.message(Command("addstars"))
 async def cmd_addstars(message: Message):
     user_id = message.from_user.id
     new_balance = get_balance(user_id) + 5000
     update_balance(user_id, new_balance)
     await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {new_balance} ⭐")
-
-@dp.message(Command("topup"))
-async def cmd_topup(message: Message):
-    await bot.send_invoice(
-        chat_id=message.chat.id, title="Пополнение", description="Покупка 50 звезд",
-        payload="topup_50", provider_token="", currency="XTR",
-        prices=[LabeledPrice(label="Звезды", amount=50)]
-    )
 
 @dp.pre_checkout_query()
 async def process_pre_checkout(query: PreCheckoutQuery):
@@ -164,10 +194,8 @@ async def payment_received(message: Message):
 async def main():
     print("Запускаю бота и веб-сервер...")
     await bot.delete_webhook(drop_pending_updates=True)
-    
     config = uvicorn.Config(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), log_level="info")
     server = uvicorn.Server(config)
-    
     await asyncio.gather(
         dp.start_polling(bot),
         server.serve()
