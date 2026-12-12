@@ -11,7 +11,7 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, LabeledPrice, PreCheckoutQuery
 
 # ВАЖНО: Вставьте сюда ваш токен от BotFather!
-BOT_TOKEN = "8765870958:AAG8CmK9K0qt_acTtIO1_tM9Ett51OWbFTY"
+BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
@@ -39,19 +39,19 @@ async def api_upgrade(req: UpgradeRequest):
     if balance < cost:
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
     
+    # Списываем 10 звезд за попытку
+    user_balances[user_id] -= cost
     
-# Списываем 10 звезд за попытку
-user_balances[user_id] -= cost
+    if random.random() < 0.5:
+        # Если успех - начисляем 30 звезд
+        user_balances[user_id] += 30
+        new_balance = user_balances[user_id]
+        return {"success": True, "message": "🎉 УСПЕХ! Вы выиграли 30 ⭐", "balance": new_balance}
+    else:
+        # Если неудача - звезды просто остаются списанными
+        new_balance = user_balances[user_id]
+        return {"success": False, "message": "💥 НЕУДАЧА! Вы потеряли 10 ⭐", "balance": new_balance}
 
-if random.random() < 0.5:
-    # Если успех - начисляем 30 звезд
-    user_balances[user_id] += 30
-    new_balance = user_balances[user_id]
-    return {"success": True, "message": "🎉 УСПЕХ! Вы выиграли 30 ⭐", "balance": new_balance}
-else:
-    # Если неудача - звезды просто остаются списанными
-    new_balance = user_balances[user_id]
-    return {"success": False, "message": "💥 НЕУДАЧА! Вы потеряли 10 ⭐", "balance": new_balance}
 # --- КОМАНДЫ БОТА ---
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
