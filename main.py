@@ -106,32 +106,31 @@ async def api_upgrade(req: UpgradeRequest):
     if balance < bet:
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
     
+    # Списываем ставку
     balance -= bet
     update_balance(user_id, balance)
     
+    # Рассчитываем выигрыш
+    payout = int((bet * (100 / chance)) * 0.9)
+    if payout <= bet: payout = bet + 1 
+
+    # Крутим рандом
     if random.random() < (chance / 100.0):
-        # Ищем предметы, которые дешевле или равны ставке
-        possible_items = [item_id for item_id, info in ITEMS.items() if info["price"] <= bet]
-        
-        if not possible_items:
-            possible_items = ["diamond"] 
-        
-        won_item_id = random.choice(possible_items)
-        add_item_to_inventory(user_id, won_item_id)
-        
+        balance += payout
+        update_balance(user_id, balance)
         return {
             "success": True, 
-            "message": f"🎉 УСПЕХ! Вы выиграли {ITEMS[won_item_id]['name']}!", 
+            "message": f"🎉 УСПЕХ! Вы выиграли {payout} ⭐", 
             "balance": balance, 
-            "item_won": ITEMS[won_item_id]['name']
+            "payout": payout
         }
     else:
         return {
             "success": False, 
             "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", 
-            "balance": balance
+            "balance": balance,
+            "payout": 0
         }
-
 # --- КОМАНДЫ БОТА ---
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
