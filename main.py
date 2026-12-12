@@ -21,7 +21,6 @@ dp = Dispatcher()
 def init_db():
     conn = sqlite3.connect('game.db')
     cursor = conn.cursor()
-    # Создаем таблицу, если ее еще нет
     cursor.execute('''CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, balance INTEGER)''')
     conn.commit()
     conn.close()
@@ -35,7 +34,6 @@ def get_balance(user_id):
     if row:
         return row[0]
     else:
-        # Если игрока нет, создаем его с балансом 0
         conn = sqlite3.connect('game.db')
         cursor = conn.cursor()
         cursor.execute('INSERT INTO users (user_id, balance) VALUES (?, ?)', (user_id, 0))
@@ -50,7 +48,6 @@ def update_balance(user_id, new_balance):
     conn.commit()
     conn.close()
 
-# Инициализируем базу при запуске
 init_db()
 
 # --- ИНИЦИАЛИЗАЦИЯ ВЕБ-СЕРВЕРА ---
@@ -79,7 +76,6 @@ async def api_upgrade(req: UpgradeRequest):
     if balance < bet:
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
     
-    # Списываем ставку
     balance -= bet
     update_balance(user_id, balance)
     
@@ -87,18 +83,51 @@ async def api_upgrade(req: UpgradeRequest):
     if payout <= bet: payout = bet + 1 
 
     if random.random() < (chance / 100.0):
-        # Успех
         balance += payout
         update_balance(user_id, balance)
         return {"success": True, "message": f"🎉 УСПЕХ! Вы выиграли {payout} ⭐", "balance": balance, "payout": payout}
     else:
-        # Неудача
         return {"success": False, "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", "balance": balance, "payout": 0}
 
 # --- КОМАНДЫ БОТА ---
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
-    await message.answer(f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(message.from_user.id)} ⭐")
+    # Создаем клавиатуру
+    keyboard = ReplyKeyboardMarkup(
+        keyboard=[
+            [
+                KeyboardButton(text="🎁 Пополнить"), 
+                KeyboardButton(text="💰 Баланс")
+            ],
+            [
+                KeyboardButton(text="📢 Канал")
+            ]
+        ],
+        resize_keyboard=True
+    )
+    
+    # Отправляем сообщение ВМЕСТЕ с клавиатурой
+    await message.answer(
+        f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(message.from_user.id)} ⭐",
+        reply_markup=keyboard
+    )
+
+# Обработчики кнопок
+@dp.message(lambda message: message.text == "💰 Баланс")
+async def btn_balance(message: Message):
+    await message.answer(f"Ваш баланс: {get_balance(message.from_user.id)} ⭐")
+
+@dp.message(lambda message: message.text == "🎁 Пополнить")
+async def btn_topup(message: Message):
+    await bot.send_invoice(
+        chat_id=message.chat.id, title="Пополнение", description="Покупка 50 звезд",
+        payload="topup_50", provider_token="", currency="XTR",
+        prices=[LabeledPrice(label="Звезды", amount=50)]
+    )
+
+@dp.message(lambda message: message.text == "📢 Канал")
+async def btn_channel(message: Message):
+    await message.answer("Подписывайтесь на наш канал: https://t.me/ваш_канал")
 
 @dp.message(Command("balance"))
 async def cmd_balance(message: Message):
