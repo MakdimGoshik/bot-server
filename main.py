@@ -127,7 +127,7 @@ async def btn_topup(message: Message):
 
 @dp.message(lambda message: message.text == "📢 Канал")
 async def btn_channel(message: Message):
-    await message.answer("Подписывайтесь на наш канал: https://t.me/ваш_канал")
+    await message.answer("Подписывайтесь на наш канал: https://t.me/Makdim_shop_bot_kanal")
 
 @dp.message(Command("balance"))
 async def cmd_balance(message: Message):
