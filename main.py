@@ -22,9 +22,9 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 
 # Список предметов
 ITEMS = {
-    "diamond": {"name": "Алмаз 💎"},
-    "ice_cream": {"name": "Vice Ice Cream 🍦"},
-    "crown": {"name": "Корона 👑"},
+    "diamond": {"name": "Алмаз 💎", "price": 100},
+    "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 500},
+    "crown": {"name": "Корона 👑", "price": 1000},
 }
 
 # --- РАБОТА С БАЗОЙ ДАННЫХ (POSTGRESQL) ---
@@ -110,8 +110,15 @@ async def api_upgrade(req: UpgradeRequest):
     update_balance(user_id, balance)
     
     if random.random() < (chance / 100.0):
-        won_item_id = random.choice(list(ITEMS.keys()))
+        # Ищем предметы, которые дешевле или равны ставке
+        possible_items = [item_id for item_id, info in ITEMS.items() if info["price"] <= bet]
+        
+        if not possible_items:
+            possible_items = ["diamond"] 
+        
+        won_item_id = random.choice(possible_items)
         add_item_to_inventory(user_id, won_item_id)
+        
         return {
             "success": True, 
             "message": f"🎉 УСПЕХ! Вы выиграли {ITEMS[won_item_id]['name']}!", 
