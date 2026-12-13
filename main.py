@@ -179,7 +179,7 @@ async def btn_inventory(message: Message):
     #Фильтруем предметы: оставляем только те, что есть в ITEMS
     valid_items = [(item_id, qty) for item_id, qty in items if item_id in ITEMS]
     
-    if not valid_items:
+if not valid_items:
     await message.answer("Ваш инвентарь пуст. Скорее купите что-нибудь на рынке!")
 else:
     text = "🎒 Ваш инвентарь:\n\n"
