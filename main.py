@@ -19,17 +19,14 @@ dp = Dispatcher()
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# Список предметов для рынка
+# --- СПИСОК ПРЕДМЕТОВ ---
 ITEMS = {
-    # Старые предметы
     "diamond": {"name": "Алмаз 💎", "price": 100},
     "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 500},
-    "rose": {"name": "Роза 🌹", "price": 50},
+    "rose": {"name": "Роза 🌹", "price": 25},
     "bear": {"name": "Мишка 🧸", "price": 15}, 
     "rocket": {"name": "Ракета 🚀", "price": 50},
-    "snoop_dog": {"name": "Snoop Dog", "price": 710},
-    
-    # НОВЫЕ ПРЕДМЕТЫ (как на ваших картинках)
+    "snoop_dog": {"name": "Snopp Dog 🐶", "price": 700},
     "hex_pot": {"name": "Hex Pot 🍯", "price": 500},
     "input_key": {"name": "Input Key 🗝️", "price": 670},
     "myth_mask": {"name": "Myth Mask 🎭", "price": 950},
@@ -97,7 +94,6 @@ def buy_item(user_id, item_id, price):
         conn.commit()
         cursor.close()
         conn.close()
-        
         add_item_to_inventory(user_id, item_id)
         return True, new_balance
     else:
@@ -175,17 +171,16 @@ async def btn_inventory(message: Message):
     items = cursor.fetchall()
     cursor.close()
     conn.close()
-
-    #Фильтруем предметы: оставляем только те, что есть в ITEMS
+    
     valid_items = [(item_id, qty) for item_id, qty in items if item_id in ITEMS]
     
-if not valid_items:
-    await message.answer("Ваш инвентарь пуст. Скорее купите что-нибудь на рынке!")
-else:
-    text = "🎒 Ваш инвентарь:\n\n"
-    for item_id, qty in valid_items:
-        text += f"• {ITEMS[item_id]['name']} — {qty} шт.\n"
-    await message.answer(text)
+    if not valid_items:
+        await message.answer("Ваш инвентарь пуст. Скорее купите что-нибудь на рынке!")
+    else:
+        text = "🎒 Ваш инвентарь:\n\n"
+        for item_id, qty in valid_items:
+            text += f"• {ITEMS[item_id]['name']} — {qty} шт.\n"
+        await message.answer(text)
 
 @dp.message(lambda message: message.text == "🛒 Рынок")
 async def btn_market(message: Message):
@@ -202,14 +197,11 @@ async def btn_market(message: Message):
 async def process_buy(call: CallbackQuery):
     await call.answer()
     item_id = call.data.replace('buy_', '')
-    
     if item_id not in ITEMS:
         return
-        
     item = ITEMS[item_id]
     user_id = call.from_user.id
     success, new_balance = buy_item(user_id, item_id, item['price'])
-    
     if success:
         await call.message.answer(f"✅ Вы успешно купили {item['name']} за {item['price']} ⭐!\nТеперь он в вашем инвентаре.\nБаланс: {new_balance} ⭐")
     else:
