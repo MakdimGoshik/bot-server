@@ -230,7 +230,7 @@ async def btn_market(message: Message):
     inline_kb = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
     await message.answer(text, reply_markup=inline_kb, parse_mode="Markdown")
 
-@dp.callback_query(lambda call: call.data.startswith('buy_'))
+@dp.callback_query(lambda call: call.data.startswith('buy_') and not call.data.startswith('buy_stars_'))
 async def process_buy(call: CallbackQuery):
     await call.answer()
     item_id = call.data.replace('buy_', '')
