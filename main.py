@@ -207,8 +207,14 @@ async def btn_inventory(message: Message):
         for item_id, qty in valid_items:
             item_name = ITEMS[item_id]['name']
             text += f"• {item_name} — {qty} шт.\n"
+            
+            # Кнопка продажи (за звезды)
             sell_price = int(ITEMS[item_id]['price'] * 0.8)
-            keyboard_buttons.append([InlineKeyboardButton(text=f"Продать {item_name} (+{sell_price}⭐)", callback_data=f"sell_{item_id}")])
+            # Кнопка вывода (в реальный Telegram)
+            keyboard_buttons.append([
+                InlineKeyboardButton(text=f"💰 Продать {item_name} (+{sell_price}⭐)", callback_data=f"sell_{item_id}"),
+                InlineKeyboardButton(text=f"📦 Вывести {item_name}", callback_data=f"withdraw_{item_id}")
+            ])
         
         inline_kb = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
         await message.answer(text, reply_markup=inline_kb, parse_mode="Markdown")
@@ -282,6 +288,53 @@ async def payment_received(message: Message):
     new_balance = get_balance(user_id) + amount
     update_balance(user_id, new_balance)
     await message.answer(f"✅ Вы пополнили баланс на {amount} звезд!\nБаланс: {new_balance} ⭐")
+
+# ВАШ ID (чтобы бот знал, кому отправлять заявки на вывод)
+ADMIN_ID = 5769567291 
+
+@dp.callback_query(lambda call: call.data.startswith('withdraw_'))
+async def process_withdraw(call: CallbackQuery):
+    await call.answer()
+    item_id = call.data.replace('withdraw_', '')
+    
+    if item_id not in ITEMS:
+        return
+        
+    item_name = ITEMS[item_id]['name']
+    user_id = call.from_user.id
+    
+    # Проверяем, есть ли предмет
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT quantity FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+    row = cursor.fetchone()
+    
+    if row and row[0] > 0:
+        # Списываем предмет из базы
+        if row[0] == 1:
+            cursor.execute('DELETE FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+        else:
+            cursor.execute('UPDATE inventory SET quantity = quantity - 1 WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+        conn.commit()
+        cursor.close()
+        conn.close()
+        
+        # Отвечаем игроку
+        await call.message.answer(f"✅ Заявка на вывод {item_name} создана!\nАдмин свяжется с вами в ближайшее время для передачи подарка.")
+        
+        # Отправляем уведомление вам (админу)
+        try:
+            await bot.send_message(
+                ADMIN_ID, 
+                f"🔔 **Новая заявка на вывод!**\n\nПользователь: {call.from_user.first_name} (@{call.from_user.username})\nID: {user_id}\nПредмет: {item_name}"
+            )
+        except Exception as e:
+            print(f"Ошибка при отправке сообщения админу: {e}")
+            
+    else:
+        cursor.close()
+        conn.close()
+        await call.message.answer("❌ У вас нет такого предмета!")
 
 # --- ЗАПУСК ---
 async def main():
