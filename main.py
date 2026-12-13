@@ -175,14 +175,17 @@ async def btn_inventory(message: Message):
     items = cursor.fetchall()
     cursor.close()
     conn.close()
+
+    #Фильтруем предметы: оставляем только те, что есть в ITEMS
+    valid_items = [(item_id, qty) for item_id, qty in items if item_id in ITEMS]
     
-    if not items:
-        await message.answer("Ваш инвентарь пуст. Скорее купите что-нибудь на рынке!")
-    else:
-        text = "🎒 Ваш инвентарь:\n\n"
-        for item_id, qty in items:
-            text += f"• {ITEMS[item_id]['name']} — {qty} шт.\n"
-        await message.answer(text)
+    if not valid_items:
+    await message.answer("Ваш инвентарь пуст. Скорее купите что-нибудь на рынке!")
+else:
+    text = "🎒 Ваш инвентарь:\n\n"
+    for item_id, qty in valid_items:
+        text += f"• {ITEMS[item_id]['name']} — {qty} шт.\n"
+    await message.answer(text)
 
 @dp.message(lambda message: message.text == "🛒 Рынок")
 async def btn_market(message: Message):
