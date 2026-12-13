@@ -217,11 +217,18 @@ async def btn_channel(message: Message):
 
 @dp.message(Command("addstars"))
 async def cmd_addstars(message: Message):
-    user_id = message.from_user.id
-    new_balance = get_balance(user_id) + 5000
-    update_balance(user_id, new_balance)
-    await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {new_balance} ⭐")
+    # ВАШ ID. Только этот пользователь сможет пользоваться командой.
+    # (Судя по вашему скриншоту, ваш ID: 5769567291. Если он другой, замените).
+    ADMIN_ID = 5769567291 
+    
+    if message.from_user.id != ADMIN_ID:
+        return # Если пишет не админ, бот просто игнорирует команду
 
+    user_id = message.from_user.id
+    new_balance = get_balance(user_id) + 5000 # <--- ЗДЕСЬ МЕНЯЕМ КОЛИЧЕСТВО ЗВЕЗД
+    update_balance(user_id, new_balance)
+    
+    await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {new_balance} ⭐")
 @dp.pre_checkout_query()
 async def process_pre_checkout(query: PreCheckoutQuery):
     await query.answer(ok=True)
