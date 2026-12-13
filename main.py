@@ -198,7 +198,7 @@ async def btn_market(message: Message):
 @dp.callback_query(lambda call: call.data.startswith('buy_'))
 async def process_buy(call: CallbackQuery):
     await call.answer()
-    item_id = call.data.split('_')[1]
+    item_id = call.data.replace('buy_', '')
     
     if item_id not in ITEMS:
         return
