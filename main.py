@@ -21,12 +21,21 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 
 # Список предметов для рынка
 ITEMS = {
+    # Старые предметы
     "diamond": {"name": "Алмаз 💎", "price": 100},
     "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 500},
-    "crown": {"name": "Snopp Dog", "price": 700},
-    "rose": {"name": "Роза 🌹", "price": 25},
-    "bear": {"name": "Мишка 🧸", "price": 15},
-    "rocket": {"name": "Ракета 🚀", "price": 50},
+    "rose": {"name": "Роза 🌹", "price": 50},
+    "bear": {"name": "Мишка 🧸", "price": 2000}, 
+    "rocket": {"name": "Ракета 🚀", "price": 5000},
+    "snoop_dog": {"name": "Snoop Dog", "price": 710},
+    
+    # НОВЫЕ ПРЕДМЕТЫ (как на ваших картинках)
+    "hex_pot": {"name": "Hex Pot 🍯", "price": 500},
+    "input_key": {"name": "Input Key 🗝️", "price": 670},
+    "myth_mask": {"name": "Myth Mask 🎭", "price": 950},
+    "toy_bear": {"name": "Toy Bear 🧸", "price": 3500}, 
+    "swiss_watch": {"name": "Swiss Watch ⌚", "price": 6100},
+    "diamond_ring": {"name": "Diamond Ring 💍", "price": 4100}
 }
 
 # --- РАБОТА С БАЗОЙ ДАННЫХ ---
