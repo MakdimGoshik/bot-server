@@ -261,11 +261,35 @@ async def process_sell(call: CallbackQuery):
 
 @dp.message(lambda message: message.text == "🎁 Пополнить")
 async def btn_topup(message: Message):
-    await bot.send_invoice(chat_id=message.chat.id, title="Пополнение", description="Покупка 50 звезд", payload="topup_50", provider_token="", currency="XTR", prices=[LabeledPrice(label="Звезды", amount=50)])
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="10 ⭐", callback_data="buy_stars_10"),
+            InlineKeyboardButton(text="50 ⭐", callback_data="buy_stars_50"),
+            InlineKeyboardButton(text="100 ⭐", callback_data="buy_stars_100")
+        ]
+    ])
+    await message.answer("Выберите, сколько звезд вы хотите купить:", reply_markup=keyboard)
 
 @dp.message(lambda message: message.text == "📢 Канал")
 async def btn_channel(message: Message):
     await message.answer("Подписывайтесь на наш канал: https://t.me/Makdim_shop_bot_kanal")
+
+# --- ВСТАВЬТЕ ЭТОТ КОД СЮДА ---
+@dp.callback_query(lambda call: call.data.startswith('buy_stars_'))
+async def process_star_purchase(call: CallbackQuery):
+    await call.answer()
+    amount = int(call.data.split('_')[2])
+    
+    await bot.send_invoice(
+        chat_id=call.message.chat.id, 
+        title="Пополнение баланса", 
+        description=f"Покупка {amount} звезд",
+        payload=f"topup_{amount}", 
+        provider_token="", 
+        currency="XTR",
+        prices=[LabeledPrice(label="Звезды", amount=amount)]
+    )
+# -------------------------------
 
 @dp.message(Command("addstars"))
 async def cmd_addstars(message: Message):
