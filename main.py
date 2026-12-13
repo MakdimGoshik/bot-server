@@ -26,7 +26,7 @@ ITEMS = {
     "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 500},
     "rose": {"name": "Роза 🌹", "price": 50},
     "bear": {"name": "Мишка 🧸", "price": 15}, 
-    "rocket": {"name": "Ракета 🚀", "price": 5000},
+    "rocket": {"name": "Ракета 🚀", "price": 50},
     "snoop_dog": {"name": "Snoop Dog", "price": 710},
     
     # НОВЫЕ ПРЕДМЕТЫ (как на ваших картинках)
