@@ -326,7 +326,7 @@ async def process_withdraw(call: CallbackQuery):
         try:
             await bot.send_message(
                 ADMIN_ID, 
-                f"🔔 **Новая заявка на вывод!**\n\nПользователь: {call.from_user.first_name} (@{call.from_user.username})\nID: {user_id}\nПредмет: {item_name}"
+                f"🔔 **Новая заявка на вывод!**\n\nПользователь: {call.from_user.first_name} (@{call.from_user.username})\nID: {user_id}\nПредмет: {item_name}\n\nОтправьте скрин @{call.from_user.username}"
             )
         except Exception as e:
             print(f"Ошибка при отправке сообщения админу: {e}")
