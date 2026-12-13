@@ -101,6 +101,30 @@ def buy_item(user_id, item_id, price):
         conn.close()
         return False, balance
 
+def sell_item(user_id, item_id, price):
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT quantity FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+    row = cursor.fetchone()
+    
+    if row and row[0] > 0:
+        if row[0] == 1:
+            cursor.execute('DELETE FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+        else:
+            cursor.execute('UPDATE inventory SET quantity = quantity - 1 WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+            
+        sell_price = int(price * 0.8)
+        new_balance = get_balance(user_id) + sell_price
+        cursor.execute('UPDATE users SET balance = %s WHERE user_id = %s', (new_balance, user_id))
+        conn.commit()
+        cursor.close()
+        conn.close()
+        return True, new_balance, sell_price
+    else:
+        cursor.close()
+        conn.close()
+        return False, 0, 0
+
 init_db()
 
 # --- ВЕБ-СЕРВЕР ---
@@ -177,14 +201,21 @@ async def btn_inventory(message: Message):
     if not valid_items:
         await message.answer("Ваш инвентарь пуст. Скорее купите что-нибудь на рынке!")
     else:
-        text = "🎒 Ваш инвентарь:\n\n"
+        text = "🎒 **Ваш инвентарь:**\n\n"
+        keyboard_buttons = []
+        
         for item_id, qty in valid_items:
-            text += f"• {ITEMS[item_id]['name']} — {qty} шт.\n"
-        await message.answer(text)
+            item_name = ITEMS[item_id]['name']
+            text += f"• {item_name} — {qty} шт.\n"
+            sell_price = int(ITEMS[item_id]['price'] * 0.8)
+            keyboard_buttons.append([InlineKeyboardButton(text=f"Продать {item_name} (+{sell_price}⭐)", callback_data=f"sell_{item_id}")])
+        
+        inline_kb = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
+        await message.answer(text, reply_markup=inline_kb, parse_mode="Markdown")
 
 @dp.message(lambda message: message.text == "🛒 Рынок")
 async def btn_market(message: Message):
-    text = "🛒 **Добро пожаловать на рынок!**\n\nВыберите подарок, чтобы купить его за звезды. После покупки он появится в вашем инвентаре.\n\n"
+    text = "🛒 **Добро пожаловать на рынок!**\n\nВыберите подарок, чтобы купить его за звезды.\n\n"
     keyboard_buttons = []
     for item_id, info in ITEMS.items():
         text += f"• {info['name']} — {info['price']} ⭐\n"
@@ -203,9 +234,24 @@ async def process_buy(call: CallbackQuery):
     user_id = call.from_user.id
     success, new_balance = buy_item(user_id, item_id, item['price'])
     if success:
-        await call.message.answer(f"✅ Вы успешно купили {item['name']} за {item['price']} ⭐!\nТеперь он в вашем инвентаре.\nБаланс: {new_balance} ⭐")
+        await call.message.answer(f"✅ Вы успешно купили {item['name']} за {item['price']} ⭐!\nБаланс: {new_balance} ⭐")
     else:
-        await call.message.answer(f"❌ Недостаточно звезд! Вам нужно {item['price']} ⭐, а у вас {new_balance} ⭐.")
+        await call.message.answer(f"❌ Недостаточно звезд! Вам нужно {item['price']} ⭐.")
+
+@dp.callback_query(lambda call: call.data.startswith('sell_'))
+async def process_sell(call: CallbackQuery):
+    await call.answer()
+    item_id = call.data.replace('sell_', '')
+    if item_id not in ITEMS:
+        return
+    item = ITEMS[item_id]
+    user_id = call.from_user.id
+    success, new_balance, sell_price = sell_item(user_id, item_id, item['price'])
+    if success:
+        await call.message.delete()
+        await call.message.answer(f"✅ Вы продали {item['name']} и получили {sell_price} ⭐!\nБаланс: {new_balance} ⭐")
+    else:
+        await call.message.answer(f"❌ У вас нет такого предмета!")
 
 @dp.message(lambda message: message.text == "🎁 Пополнить")
 async def btn_topup(message: Message):
@@ -217,18 +263,14 @@ async def btn_channel(message: Message):
 
 @dp.message(Command("addstars"))
 async def cmd_addstars(message: Message):
-    # ВАШ ID. Только этот пользователь сможет пользоваться командой.
-    # (Судя по вашему скриншоту, ваш ID: 5769567291. Если он другой, замените).
     ADMIN_ID = 5769567291 
-    
     if message.from_user.id != ADMIN_ID:
-        return # Если пишет не админ, бот просто игнорирует команду
-
+        return
     user_id = message.from_user.id
-    new_balance = get_balance(user_id) + 5000 # <--- ЗДЕСЬ МЕНЯЕМ КОЛИЧЕСТВО ЗВЕЗД
+    new_balance = get_balance(user_id) + 5000 
     update_balance(user_id, new_balance)
-    
     await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {new_balance} ⭐")
+
 @dp.pre_checkout_query()
 async def process_pre_checkout(query: PreCheckoutQuery):
     await query.answer(ok=True)
