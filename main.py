@@ -416,6 +416,32 @@ async def cmd_addstars(message: Message):
     update_balance(user_id, new_balance)
     await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {new_balance} ⭐")
 
+@dp.message(Command("take"))
+async def cmd_take(message: Message):
+    if message.from_user.id != ADMIN_ID:
+        return
+    
+    args = message.text.split()
+    if len(args) < 3:
+        await message.answer("❌ Используйте: /take ID сумма")
+        return
+    
+    try:
+        target_id = int(args[1])
+        amount = int(args[2])
+    except ValueError:
+        await message.answer("❌ ID и сумма должны быть числами!")
+        return
+    
+    current_balance = get_balance(target_id)
+    if current_balance < amount:
+        await message.answer(f"❌ У пользователя {target_id} только {current_balance} ⭐")
+        return
+    
+    new_balance = current_balance - amount
+    update_balance(target_id, new_balance)
+    await message.answer(f"✅ Списано {amount} ⭐ у пользователя {target_id}. Новый баланс: {new_balance} ⭐")
+
 # --- ЗАПУСК ---
 async def main():
     print("Запускаю бота и веб-сервер...")
