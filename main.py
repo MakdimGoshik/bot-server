@@ -170,7 +170,7 @@ async def api_get_items():
 async def api_upgrade(req: UpgradeRequest):
     user_id = req.user_id
     chance = max(1, min(req.chance, 70))
-    bet = max(1, min(req.bet, 5000))
+    bet = max(2, min(req.bet, 5000))
     balance = get_balance(user_id)
     if balance < bet:
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
