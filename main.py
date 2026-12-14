@@ -3,6 +3,7 @@ import random
 import os
 import uvicorn
 import psycopg2
+from datetime import datetime, timedelta
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -11,36 +12,40 @@ from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery
 
-# ВАЖНО: Вставьте сюда ваш токен от BotFather!
+# ====== НАСТРОЙКИ ======
 BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
+CHANNEL_ID = -1001234567890  # ID вашего канала (-100...)
+CHANNEL_URL = "https://t.me/Makdim_shop_bot_kanal"
+ADMIN_ID = 5769567291
+# =======================
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
-# --- СПИСОК ПРЕДМЕТОВ ---
 ITEMS = {
     "diamond": {"name": "Алмаз 💎", "price": 100},
     "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 500},
     "rose": {"name": "Роза 🌹", "price": 25},
-    "bear": {"name": "Мишка 🧸", "price": 15}, 
+    "bear": {"name": "Мишка 🧸", "price": 15},
     "rocket": {"name": "Ракета 🚀", "price": 50},
-    "snoop_dog": {"name": "Snopp Dog 🐶", "price": 700},
+    "snoop_dog": {"name": "Snopp Dog 🐶", "price": 710},
     "hex_pot": {"name": "Hex Pot 🍯", "price": 500},
     "input_key": {"name": "Input Key 🗝️", "price": 670},
     "myth_mask": {"name": "Myth Mask 🎭", "price": 950},
-    "toy_bear": {"name": "Toy Bear 🧸", "price": 3500}, 
+    "toy_bear": {"name": "Toy Bear 🧸", "price": 3500},
     "swiss_watch": {"name": "Swiss Watch ⌚", "price": 6100},
     "diamond_ring": {"name": "Diamond Ring 💍", "price": 4100}
 }
 
-# --- РАБОТА С БАЗОЙ ДАННЫХ ---
+# --- БАЗА ДАННЫХ ---
 def init_db():
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance INTEGER)''')
     cursor.execute('''CREATE TABLE IF NOT EXISTS inventory (user_id BIGINT, item_id TEXT, quantity INTEGER, PRIMARY KEY (user_id, item_id))''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS cases (user_id BIGINT PRIMARY KEY, last_open TIMESTAMP)''')
     conn.commit()
     cursor.close()
     conn.close()
@@ -87,7 +92,6 @@ def buy_item(user_id, item_id, price):
     cursor.execute('SELECT balance FROM users WHERE user_id = %s', (user_id,))
     row = cursor.fetchone()
     balance = row[0] if row else 0
-    
     if balance >= price:
         new_balance = balance - price
         cursor.execute('UPDATE users SET balance = %s WHERE user_id = %s', (new_balance, user_id))
@@ -106,13 +110,11 @@ def sell_item(user_id, item_id, price):
     cursor = conn.cursor()
     cursor.execute('SELECT quantity FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
     row = cursor.fetchone()
-    
     if row and row[0] > 0:
         if row[0] == 1:
             cursor.execute('DELETE FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
         else:
             cursor.execute('UPDATE inventory SET quantity = quantity - 1 WHERE user_id = %s AND item_id = %s', (user_id, item_id))
-            
         sell_price = int(price * 0.8)
         new_balance = get_balance(user_id) + sell_price
         cursor.execute('UPDATE users SET balance = %s WHERE user_id = %s', (new_balance, user_id))
@@ -124,6 +126,24 @@ def sell_item(user_id, item_id, price):
         cursor.close()
         conn.close()
         return False, 0, 0
+
+def remove_item_from_inventory(user_id, item_id):
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT quantity FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+    row = cursor.fetchone()
+    if row and row[0] > 0:
+        if row[0] == 1:
+            cursor.execute('DELETE FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+        else:
+            cursor.execute('UPDATE inventory SET quantity = quantity - 1 WHERE user_id = %s AND item_id = %s', (user_id, item_id))
+        conn.commit()
+        cursor.close()
+        conn.close()
+        return True
+    cursor.close()
+    conn.close()
+    return False
 
 init_db()
 
@@ -149,19 +169,16 @@ async def api_get_items():
 @app.post("/api/upgrade")
 async def api_upgrade(req: UpgradeRequest):
     user_id = req.user_id
-    chance = max(1, min(req.chance, 70)) 
+    chance = max(1, min(req.chance, 70))
     bet = max(1, min(req.bet, 5000))
-    
     balance = get_balance(user_id)
     if balance < bet:
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
-    
     balance -= bet
     update_balance(user_id, balance)
-    
     payout = int((bet * (100 / chance)) * 0.9)
-    if payout <= bet: payout = bet + 1 
-
+    if payout <= bet:
+        payout = bet + 1
     if random.random() < (chance / 100.0):
         balance += payout
         update_balance(user_id, balance)
@@ -169,18 +186,23 @@ async def api_upgrade(req: UpgradeRequest):
     else:
         return {"success": False, "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", "balance": balance, "payout": 0}
 
-# --- КОМАНДЫ БОТА ---
-@dp.message(CommandStart())
-async def cmd_start(message: Message):
-    keyboard = ReplyKeyboardMarkup(
+# --- КЛАВИАТУРА ---
+def main_keyboard():
+    return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="🎁 Пополнить"), KeyboardButton(text="💰 Баланс")],
             [KeyboardButton(text="🎒 Инвентарь"), KeyboardButton(text="🛒 Рынок")],
-            [KeyboardButton(text="📢 Канал")]
+            [KeyboardButton(text="📦 Ежедневный кейс"), KeyboardButton(text="📢 Канал")]
         ],
         resize_keyboard=True
     )
-    await message.answer(f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(message.from_user.id)} ⭐", reply_markup=keyboard)
+
+@dp.message(CommandStart())
+async def cmd_start(message: Message):
+    await message.answer(
+        f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(message.from_user.id)} ⭐",
+        reply_markup=main_keyboard()
+    )
 
 @dp.message(lambda message: message.text == "💰 Баланс")
 async def btn_balance(message: Message):
@@ -195,27 +217,20 @@ async def btn_inventory(message: Message):
     items = cursor.fetchall()
     cursor.close()
     conn.close()
-    
     valid_items = [(item_id, qty) for item_id, qty in items if item_id in ITEMS]
-    
     if not valid_items:
         await message.answer("Ваш инвентарь пуст. Скорее купите что-нибудь на рынке!")
     else:
         text = "🎒 **Ваш инвентарь:**\n\n"
         keyboard_buttons = []
-        
         for item_id, qty in valid_items:
             item_name = ITEMS[item_id]['name']
             text += f"• {item_name} — {qty} шт.\n"
-            
-            # Кнопка продажи (за звезды)
             sell_price = int(ITEMS[item_id]['price'] * 0.8)
-            # Кнопка вывода (в реальный Telegram)
             keyboard_buttons.append([
                 InlineKeyboardButton(text=f"💰 Продать {item_name} (+{sell_price}⭐)", callback_data=f"sell_{item_id}"),
                 InlineKeyboardButton(text=f"📦 Вывести {item_name}", callback_data=f"withdraw_{item_id}")
             ])
-        
         inline_kb = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
         await message.answer(text, reply_markup=inline_kb, parse_mode="Markdown")
 
@@ -226,7 +241,6 @@ async def btn_market(message: Message):
     for item_id, info in ITEMS.items():
         text += f"• {info['name']} — {info['price']} ⭐\n"
         keyboard_buttons.append([InlineKeyboardButton(text=f"Купить {info['name']} за {info['price']}⭐", callback_data=f"buy_{item_id}")])
-    
     inline_kb = InlineKeyboardMarkup(inline_keyboard=keyboard_buttons)
     await message.answer(text, reply_markup=inline_kb, parse_mode="Markdown")
 
@@ -257,8 +271,29 @@ async def process_sell(call: CallbackQuery):
         await call.message.delete()
         await call.message.answer(f"✅ Вы продали {item['name']} и получили {sell_price} ⭐!\nБаланс: {new_balance} ⭐")
     else:
-        await call.message.answer(f"❌ У вас нет такого предмета!")
+        await call.message.answer("❌ У вас нет такого предмета!")
 
+@dp.callback_query(lambda call: call.data.startswith('withdraw_'))
+async def process_withdraw(call: CallbackQuery):
+    await call.answer()
+    item_id = call.data.replace('withdraw_', '')
+    if item_id not in ITEMS:
+        return
+    item_name = ITEMS[item_id]['name']
+    user_id = call.from_user.id
+    if remove_item_from_inventory(user_id, item_id):
+        await call.message.answer(f"✅ Заявка на вывод {item_name} создана!\nАдмин свяжется с вами в ближайшее время.")
+        try:
+            await bot.send_message(
+                ADMIN_ID,
+                f"🔔 **Новая заявка на вывод!**\n\nПользователь: {call.from_user.first_name} (@{call.from_user.username})\nID: {user_id}\nПредмет: {item_name}\n\nОтправьте скрин @{call.from_user.username}"
+            )
+        except Exception as e:
+            print(f"Ошибка отправки админу: {e}")
+    else:
+        await call.message.answer("❌ У вас нет такого предмета!")
+
+# --- ПОПОЛНЕНИЕ ---
 @dp.message(lambda message: message.text == "🎁 Пополнить")
 async def btn_topup(message: Message):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -270,37 +305,95 @@ async def btn_topup(message: Message):
     ])
     await message.answer("Выберите, сколько звезд вы хотите купить:", reply_markup=keyboard)
 
-@dp.message(lambda message: message.text == "📢 Канал")
-async def btn_channel(message: Message):
-    await message.answer("Подписывайтесь на наш канал: https://t.me/Makdim_shop_bot_kanal")
-
-# --- ВСТАВЬТЕ ЭТОТ КОД СЮДА ---
 @dp.callback_query(lambda call: call.data.startswith('buy_stars_'))
 async def process_star_purchase(call: CallbackQuery):
     await call.answer()
     amount = int(call.data.split('_')[2])
-    
     await bot.send_invoice(
-        chat_id=call.message.chat.id, 
-        title="Пополнение баланса", 
+        chat_id=call.message.chat.id,
+        title="Пополнение баланса",
         description=f"Покупка {amount} звезд",
-        payload=f"topup_{amount}", 
-        provider_token="", 
+        payload=f"topup_{amount}",
+        provider_token="",
         currency="XTR",
         prices=[LabeledPrice(label="Звезды", amount=amount)]
     )
-# -------------------------------
 
-@dp.message(Command("addstars"))
-async def cmd_addstars(message: Message):
-    ADMIN_ID = 5769567291 
-    if message.from_user.id != ADMIN_ID:
-        return
+@dp.message(lambda message: message.text == "📢 Канал")
+async def btn_channel(message: Message):
+    await message.answer(f"Подписывайтесь на наш канал: {CHANNEL_URL}")
+
+# --- ЕЖЕДНЕВНЫЙ КЕЙС ---
+@dp.message(lambda message: message.text == "📦 Ежедневный кейс")
+async def btn_case(message: Message):
     user_id = message.from_user.id
-    new_balance = get_balance(user_id) + 5000 
-    update_balance(user_id, new_balance)
-    await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {new_balance} ⭐")
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
+    row = cursor.fetchone()
+    conn.close()
 
+    now = datetime.now()
+    can_open = True
+    if row and row[0]:
+        last_open = row[0]
+        if now - last_open < timedelta(hours=24):
+            can_open = False
+            time_left = timedelta(hours=24) - (now - last_open)
+            hours, remainder = divmod(time_left.seconds, 3600)
+            minutes, _ = divmod(remainder, 60)
+            await message.answer(f"⏳ Вы уже открывали кейс! Следующий можно открыть через {hours} ч. {minutes} мин.")
+
+    if can_open:
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="📢 Подписаться на канал", url=CHANNEL_URL)],
+            [InlineKeyboardButton(text="✅ Проверить подписку и открыть", callback_data="open_case")]
+        ])
+        await message.answer(
+            "📦 **Ежедневный кейс!**\n\nЧтобы открыть кейс, подпишитесь на наш Telegram-канал и нажмите кнопку ниже.",
+            reply_markup=keyboard
+        )
+
+@dp.callback_query(lambda call: call.data == "open_case")
+async def process_open_case(call: CallbackQuery):
+    await call.answer()
+    user_id = call.from_user.id
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
+    row = cursor.fetchone()
+
+    now = datetime.now()
+    if row and row[0] and now - row[0] < timedelta(hours=24):
+        conn.close()
+        await call.message.answer("⏳ Вы уже открывали кейс сегодня!")
+        return
+
+    try:
+        member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
+        if member.status in ['member', 'administrator', 'creator']:
+            reward = 1 if random.random() < 0.7 else 2
+            new_balance = get_balance(user_id) + reward
+            update_balance(user_id, new_balance)
+
+            if row:
+                cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
+            else:
+                cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
+            conn.commit()
+            conn.close()
+
+            await call.message.delete()
+            await call.message.answer(f"🎉 Вы открыли кейс и получили **{reward} ⭐**!\nБаланс: {new_balance} ⭐")
+        else:
+            conn.close()
+            await call.message.answer("❌ Вы не подписаны на канал! Подпишитесь и попробуйте снова.")
+    except Exception as e:
+        conn.close()
+        print(f"Ошибка проверки подписки: {e}")
+        await call.message.answer("❌ Ошибка проверки подписки. Убедитесь, что бот добавлен в канал как администратор.")
+
+# --- ОПЛАТА ---
 @dp.pre_checkout_query()
 async def process_pre_checkout(query: PreCheckoutQuery):
     await query.answer(ok=True)
@@ -313,52 +406,15 @@ async def payment_received(message: Message):
     update_balance(user_id, new_balance)
     await message.answer(f"✅ Вы пополнили баланс на {amount} звезд!\nБаланс: {new_balance} ⭐")
 
-# ВАШ ID (чтобы бот знал, кому отправлять заявки на вывод)
-ADMIN_ID = 5769567291 
-
-@dp.callback_query(lambda call: call.data.startswith('withdraw_'))
-async def process_withdraw(call: CallbackQuery):
-    await call.answer()
-    item_id = call.data.replace('withdraw_', '')
-    
-    if item_id not in ITEMS:
+# --- АДМИН ---
+@dp.message(Command("addstars"))
+async def cmd_addstars(message: Message):
+    if message.from_user.id != ADMIN_ID:
         return
-        
-    item_name = ITEMS[item_id]['name']
-    user_id = call.from_user.id
-    
-    # Проверяем, есть ли предмет
-    conn = psycopg2.connect(DATABASE_URL)
-    cursor = conn.cursor()
-    cursor.execute('SELECT quantity FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
-    row = cursor.fetchone()
-    
-    if row and row[0] > 0:
-        # Списываем предмет из базы
-        if row[0] == 1:
-            cursor.execute('DELETE FROM inventory WHERE user_id = %s AND item_id = %s', (user_id, item_id))
-        else:
-            cursor.execute('UPDATE inventory SET quantity = quantity - 1 WHERE user_id = %s AND item_id = %s', (user_id, item_id))
-        conn.commit()
-        cursor.close()
-        conn.close()
-        
-        # Отвечаем игроку
-        await call.message.answer(f"✅ Заявка на вывод {item_name} создана!\nАдмин свяжется с вами в ближайшее время для передачи подарка.")
-        
-        # Отправляем уведомление вам (админу)
-        try:
-            await bot.send_message(
-                ADMIN_ID, 
-                f"🔔 **Новая заявка на вывод!**\n\nПользователь: {call.from_user.first_name} (@{call.from_user.username})\nID: {user_id}\nПредмет: {item_name}\n\nОтправьте скрин @{call.from_user.username}"
-            )
-        except Exception as e:
-            print(f"Ошибка при отправке сообщения админу: {e}")
-            
-    else:
-        cursor.close()
-        conn.close()
-        await call.message.answer("❌ У вас нет такого предмета!")
+    user_id = message.from_user.id
+    new_balance = get_balance(user_id) + 5000
+    update_balance(user_id, new_balance)
+    await message.answer(f"🎁 Начислено 5000 звезд!\nТвой баланс: {new_balance} ⭐")
 
 # --- ЗАПУСК ---
 async def main():
