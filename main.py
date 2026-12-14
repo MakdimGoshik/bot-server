@@ -14,7 +14,7 @@ from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboard
 
 # ====== НАСТРОЙКИ ======
 BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
-CHANNEL_ID = -1001234567890  # ID вашего канала (-100...)
+CHANNEL_ID = -1004410903830  # ID вашего канала (-100...)
 CHANNEL_URL = "https://t.me/Makdim_shop_bot_kanal"
 ADMIN_ID = 5769567291
 # =======================
