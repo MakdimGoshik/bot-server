@@ -14,7 +14,7 @@ from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboard
 
 # ====== НАСТРОЙКИ ======
 BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
-CHANNEL_ID = -1004410903830  # ID вашего канала (-100...)
+CHANNEL_ID = -1004410903830
 CHANNEL_URL = "https://t.me/Makdim_shop_bot_kanal"
 ADMIN_ID = 5769567291
 # =======================
@@ -26,7 +26,7 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 
 ITEMS = {
     "diamond": {"name": "Алмаз 💎", "price": 100},
-    "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 515},
+    "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 500},
     "rose": {"name": "Роза 🌹", "price": 25},
     "bear": {"name": "Мишка 🧸", "price": 15},
     "rocket": {"name": "Ракета 🚀", "price": 50},
@@ -37,7 +37,6 @@ ITEMS = {
     "toy_bear": {"name": "Toy Bear 🧸", "price": 3500},
     "swiss_watch": {"name": "Swiss Watch ⌚", "price": 6100},
     "diamond_ring": {"name": "Diamond Ring 💍", "price": 4100},
-    # --- НОВЫЕ ПРЕДМЕТЫ ---
     "durov_cap": {"name": "Durov's Cap 🧢", "price": 40000},
     "precious_peach": {"name": "Precious Peach 🍑", "price": 25000},
     "kissed_frog": {"name": "Kissed Frog 🐸", "price": 6300},
@@ -52,6 +51,16 @@ def init_db():
     cursor.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance INTEGER)''')
     cursor.execute('''CREATE TABLE IF NOT EXISTS inventory (user_id BIGINT, item_id TEXT, quantity INTEGER, PRIMARY KEY (user_id, item_id))''')
     cursor.execute('''CREATE TABLE IF NOT EXISTS cases (user_id BIGINT PRIMARY KEY, last_open TIMESTAMP)''')
+    # Добавляем колонку last_active для реального онлайна
+    cursor.execute('''ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active TIMESTAMP DEFAULT NOW()''')
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+def update_last_active(user_id):
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('UPDATE users SET last_active = NOW() WHERE user_id = %s', (user_id,))
     conn.commit()
     cursor.close()
     conn.close()
@@ -157,16 +166,6 @@ init_db()
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-@app.get("/api/online")
-async def api_online():
-    conn = psycopg2.connect(DATABASE_URL)
-    cursor = conn.cursor()
-    cursor.execute('SELECT COUNT(*) FROM users')
-    total = cursor.fetchone()[0]
-    cursor.close()
-    conn.close()
-    return {"online": total}
-
 class UpgradeRequest(BaseModel):
     user_id: int
     chance: int
@@ -174,8 +173,19 @@ class UpgradeRequest(BaseModel):
     item_id: str
     mode: str
 
+@app.get("/api/online")
+async def api_online():
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) FROM users WHERE last_active > NOW() - INTERVAL '5 minutes'")
+    total = cursor.fetchone()[0]
+    cursor.close()
+    conn.close()
+    return {"online": total}
+
 @app.get("/api/balance/{user_id}")
 async def api_get_balance(user_id: int):
+    update_last_active(user_id)
     return {"balance": get_balance(user_id)}
 
 @app.get("/api/items")
@@ -185,6 +195,7 @@ async def api_get_items():
 @app.post("/api/upgrade")
 async def api_upgrade(req: UpgradeRequest):
     user_id = req.user_id
+    update_last_active(user_id)
     chance = max(1, min(req.chance, 70))
     bet = max(2, min(req.bet, 5000))
     balance = get_balance(user_id)
@@ -215,18 +226,22 @@ def main_keyboard():
 
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
+    user_id = message.from_user.id
+    update_last_active(user_id)
     await message.answer(
-        f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(message.from_user.id)} ⭐",
+        f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(user_id)} ⭐",
         reply_markup=main_keyboard()
     )
 
 @dp.message(lambda message: message.text == "💰 Баланс")
 async def btn_balance(message: Message):
+    update_last_active(message.from_user.id)
     await message.answer(f"Ваш баланс: {get_balance(message.from_user.id)} ⭐")
 
 @dp.message(lambda message: message.text == "🎒 Инвентарь")
 async def btn_inventory(message: Message):
     user_id = message.from_user.id
+    update_last_active(user_id)
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT item_id, quantity FROM inventory WHERE user_id = %s', (user_id,))
@@ -252,6 +267,7 @@ async def btn_inventory(message: Message):
 
 @dp.message(lambda message: message.text == "🛒 Рынок")
 async def btn_market(message: Message):
+    update_last_active(message.from_user.id)
     text = "🛒 **Добро пожаловать на рынок!**\n\nВыберите подарок, чтобы купить его за звезды.\n\n"
     keyboard_buttons = []
     for item_id, info in ITEMS.items():
@@ -309,7 +325,6 @@ async def process_withdraw(call: CallbackQuery):
     else:
         await call.message.answer("❌ У вас нет такого предмета!")
 
-# --- ПОПОЛНЕНИЕ ---
 @dp.message(lambda message: message.text == "🎁 Пополнить")
 async def btn_topup(message: Message):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -339,10 +354,10 @@ async def process_star_purchase(call: CallbackQuery):
 async def btn_channel(message: Message):
     await message.answer(f"Подписывайтесь на наш канал: {CHANNEL_URL}")
 
-# --- ЕЖЕДНЕВНЫЙ КЕЙС ---
 @dp.message(lambda message: message.text == "📦 Ежедневный кейс")
 async def btn_case(message: Message):
     user_id = message.from_user.id
+    update_last_active(user_id)
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
@@ -409,7 +424,6 @@ async def process_open_case(call: CallbackQuery):
         print(f"Ошибка проверки подписки: {e}")
         await call.message.answer("❌ Ошибка проверки подписки. Убедитесь, что бот добавлен в канал как администратор.")
 
-# --- ОПЛАТА ---
 @dp.pre_checkout_query()
 async def process_pre_checkout(query: PreCheckoutQuery):
     await query.answer(ok=True)
@@ -420,9 +434,9 @@ async def payment_received(message: Message):
     user_id = message.from_user.id
     new_balance = get_balance(user_id) + amount
     update_balance(user_id, new_balance)
+    update_last_active(user_id)
     await message.answer(f"✅ Вы пополнили баланс на {amount} звезд!\nБаланс: {new_balance} ⭐")
 
-# --- АДМИН ---
 @dp.message(Command("addstars"))
 async def cmd_addstars(message: Message):
     if message.from_user.id != ADMIN_ID:
@@ -436,24 +450,20 @@ async def cmd_addstars(message: Message):
 async def cmd_take(message: Message):
     if message.from_user.id != ADMIN_ID:
         return
-    
     args = message.text.split()
     if len(args) < 3:
         await message.answer("❌ Используйте: /take ID сумма")
         return
-    
     try:
         target_id = int(args[1])
         amount = int(args[2])
     except ValueError:
         await message.answer("❌ ID и сумма должны быть числами!")
         return
-    
     current_balance = get_balance(target_id)
     if current_balance < amount:
         await message.answer(f"❌ У пользователя {target_id} только {current_balance} ⭐")
         return
-    
     new_balance = current_balance - amount
     update_balance(target_id, new_balance)
     await message.answer(f"✅ Списано {amount} ⭐ у пользователя {target_id}. Новый баланс: {new_balance} ⭐")
@@ -462,23 +472,19 @@ async def cmd_take(message: Message):
 async def cmd_give(message: Message):
     if message.from_user.id != ADMIN_ID:
         return
-    
     args = message.text.split()
     if len(args) < 3:
         await message.answer("❌ Используйте: /give ID сумма")
         return
-    
     try:
         target_id = int(args[1])
         amount = int(args[2])
     except ValueError:
         await message.answer("❌ ID и сумма должны быть числами!")
         return
-    
     current_balance = get_balance(target_id)
     new_balance = current_balance + amount
     update_balance(target_id, new_balance)
-    
     await message.answer(f"✅ Выдано {amount} ⭐ пользователю {target_id}.\nНовый баланс: {new_balance} ⭐")
 
 # --- ЗАПУСК ---
