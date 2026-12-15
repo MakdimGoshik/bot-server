@@ -153,6 +153,10 @@ def remove_item_from_inventory(user_id, item_id):
 
 init_db()
 
+# --- ВЕБ-СЕРВЕР ---
+app = FastAPI()
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
 @app.get("/api/online")
 async def api_online():
     conn = psycopg2.connect(DATABASE_URL)
@@ -162,10 +166,6 @@ async def api_online():
     cursor.close()
     conn.close()
     return {"online": total}
-
-# --- ВЕБ-СЕРВЕР ---
-app = FastAPI()
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 class UpgradeRequest(BaseModel):
     user_id: int
