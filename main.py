@@ -153,6 +153,16 @@ def remove_item_from_inventory(user_id, item_id):
 
 init_db()
 
+@app.get("/api/online")
+async def api_online():
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT COUNT(*) FROM users')
+    total = cursor.fetchone()[0]
+    cursor.close()
+    conn.close()
+    return {"online": total}
+
 # --- ВЕБ-СЕРВЕР ---
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
