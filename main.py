@@ -51,7 +51,6 @@ def init_db():
     cursor.execute('''CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, balance INTEGER)''')
     cursor.execute('''CREATE TABLE IF NOT EXISTS inventory (user_id BIGINT, item_id TEXT, quantity INTEGER, PRIMARY KEY (user_id, item_id))''')
     cursor.execute('''CREATE TABLE IF NOT EXISTS cases (user_id BIGINT PRIMARY KEY, last_open TIMESTAMP)''')
-    # Добавляем колонку last_active для реального онлайна
     cursor.execute('''ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active TIMESTAMP DEFAULT NOW()''')
     conn.commit()
     cursor.close()
