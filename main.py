@@ -248,11 +248,8 @@ async def crash_start(req: CrashStartRequest):
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}         
         
     if crash_state["active"] and user_id in crash_state["players"]:
-        if not crash_state["players"][user_id]["cashed"]:
-        crash_state["players"][user_id]["cashed"] = True
-        return {"success": False, "message": "Вы вышли из раунда — ставка сгорела!", "balance": balance}
-    else:
-       return {"success": False, "message": "Вы уже забрали в этом раунде!", "balance": balance}
+       crash_state["active"] = False
+       crash_state["players"] = {}
     
     if not crash_state["active"]:
         crash_state["active"] = True
