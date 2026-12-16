@@ -21,7 +21,6 @@ ADMIN_ID = 5769567291
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
-
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 ITEMS = {
@@ -114,10 +113,9 @@ def buy_item(user_id, item_id, price):
         conn.close()
         add_item_to_inventory(user_id, item_id)
         return True, new_balance
-    else:
-        cursor.close()
-        conn.close()
-        return False, balance
+    cursor.close()
+    conn.close()
+    return False, balance
 
 def sell_item(user_id, item_id, price):
     conn = psycopg2.connect(DATABASE_URL)
@@ -136,10 +134,9 @@ def sell_item(user_id, item_id, price):
         cursor.close()
         conn.close()
         return True, new_balance, sell_price
-    else:
-        cursor.close()
-        conn.close()
-        return False, 0, 0
+    cursor.close()
+    conn.close()
+    return False, 0, 0
 
 def remove_item_from_inventory(user_id, item_id):
     conn = psycopg2.connect(DATABASE_URL)
@@ -171,6 +168,21 @@ class UpgradeRequest(BaseModel):
     bet: int
     item_id: str
     mode: str
+
+class CrashStartRequest(BaseModel):
+    user_id: int
+    bet: int
+
+class CrashCashoutRequest(BaseModel):
+    user_id: int
+
+crash_state = {
+    "active": False,
+    "crash_point": 0.0,
+    "start_time": 0.0,
+    "players": {},
+    "round_id": 0
+}
 
 @app.get("/api/online")
 async def api_online():
@@ -212,7 +224,71 @@ async def api_upgrade(req: UpgradeRequest):
     else:
         return {"success": False, "message": f"💥 НЕУДАЧА! Вы потеряли {bet} ⭐", "balance": balance, "payout": 0}
 
-# --- КЛАВИАТУРА ---
+def generate_crash_point():
+    r = random.random()
+    if r < 0.05:
+        return 1.01
+    elif r < 0.5:
+        return round(random.uniform(1.1, 2.0), 2)
+    elif r < 0.8:
+        return round(random.uniform(2.0, 4.0), 2)
+    elif r < 0.95:
+        return round(random.uniform(4.0, 8.0), 2)
+    else:
+        return round(random.uniform(8.0, 15.0), 2)
+
+@app.post("/api/crash/start")
+async def crash_start(req: CrashStartRequest):
+    global crash_state
+    user_id = req.user_id
+    update_last_active(user_id)
+    bet = max(2, min(req.bet, 5000))
+    balance = get_balance(user_id)
+    if balance < bet:
+        return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
+    if not crash_state["active"]:
+        crash_state["active"] = True
+        crash_state["crash_point"] = generate_crash_point()
+        crash_state["start_time"] = datetime.now().timestamp()
+        crash_state["players"] = {}
+        crash_state["round_id"] += 1
+    crash_state["players"][user_id] = {"bet": bet, "cashed": False}
+    update_balance(user_id, balance - bet)
+    return {"success": True, "message": "Ставка принята!", "balance": balance - bet}
+
+@app.post("/api/crash/cashout")
+async def crash_cashout(req: CrashCashoutRequest):
+    global crash_state
+    user_id = req.user_id
+    if not crash_state["active"]:
+        return {"success": False, "message": "Раунд не активен"}
+    if user_id not in crash_state["players"]:
+        return {"success": False, "message": "Вы не участвуете в раунде"}
+    player = crash_state["players"][user_id]
+    if player["cashed"]:
+        return {"success": False, "message": "Вы уже забрали"}
+    elapsed = datetime.now().timestamp() - crash_state["start_time"]
+    multiplier = 1 + elapsed * 0.1
+    if multiplier >= crash_state["crash_point"]:
+        return {"success": False, "message": "Поздно! Краш!"}
+    win = int(player["bet"] * multiplier)
+    new_balance = get_balance(user_id) + win
+    update_balance(user_id, new_balance)
+    player["cashed"] = True
+    return {"success": True, "message": f"Забрано {win} ⭐", "balance": new_balance}
+
+@app.get("/api/crash/status")
+async def crash_status():
+    if not crash_state["active"]:
+        return {"active": False}
+    elapsed = datetime.now().timestamp() - crash_state["start_time"]
+    multiplier = 1 + elapsed * 0.1
+    if multiplier >= crash_state["crash_point"]:
+        crash_state["active"] = False
+        return {"active": False, "crashed": True, "crash_point": crash_state["crash_point"]}
+    return {"active": True, "multiplier": round(multiplier, 2), "crash_point": crash_state["crash_point"]}
+
+# --- БОТ ---
 def main_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
@@ -225,12 +301,8 @@ def main_keyboard():
 
 @dp.message(CommandStart())
 async def cmd_start(message: Message):
-    user_id = message.from_user.id
-    update_last_active(user_id)
-    await message.answer(
-        f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(user_id)} ⭐",
-        reply_markup=main_keyboard()
-    )
+    update_last_active(message.from_user.id)
+    await message.answer(f"Привет, {message.from_user.first_name}!\nТвой баланс: {get_balance(message.from_user.id)} ⭐", reply_markup=main_keyboard())
 
 @dp.message(lambda message: message.text == "💰 Баланс")
 async def btn_balance(message: Message):
@@ -279,8 +351,7 @@ async def btn_market(message: Message):
 async def process_buy(call: CallbackQuery):
     await call.answer()
     item_id = call.data.replace('buy_', '')
-    if item_id not in ITEMS:
-        return
+    if item_id not in ITEMS: return
     item = ITEMS[item_id]
     user_id = call.from_user.id
     success, new_balance = buy_item(user_id, item_id, item['price'])
@@ -293,8 +364,7 @@ async def process_buy(call: CallbackQuery):
 async def process_sell(call: CallbackQuery):
     await call.answer()
     item_id = call.data.replace('sell_', '')
-    if item_id not in ITEMS:
-        return
+    if item_id not in ITEMS: return
     item = ITEMS[item_id]
     user_id = call.from_user.id
     success, new_balance, sell_price = sell_item(user_id, item_id, item['price'])
@@ -308,17 +378,13 @@ async def process_sell(call: CallbackQuery):
 async def process_withdraw(call: CallbackQuery):
     await call.answer()
     item_id = call.data.replace('withdraw_', '')
-    if item_id not in ITEMS:
-        return
+    if item_id not in ITEMS: return
     item_name = ITEMS[item_id]['name']
     user_id = call.from_user.id
     if remove_item_from_inventory(user_id, item_id):
         await call.message.answer(f"✅ Заявка на вывод {item_name} создана!\nАдмин свяжется с вами в ближайшее время.")
         try:
-            await bot.send_message(
-                ADMIN_ID,
-                f"🔔 **Новая заявка на вывод!**\n\nПользователь: {call.from_user.first_name} (@{call.from_user.username})\nID: {user_id}\nПредмет: {item_name}\n\nОтправьте скрин @{call.from_user.username}"
-            )
+            await bot.send_message(ADMIN_ID, f"🔔 **Новая заявка на вывод!**\n\nПользователь: {call.from_user.first_name} (@{call.from_user.username})\nID: {user_id}\nПредмет: {item_name}\n\nОтправьте скрин @{call.from_user.username}")
         except Exception as e:
             print(f"Ошибка отправки админу: {e}")
     else:
@@ -327,11 +393,7 @@ async def process_withdraw(call: CallbackQuery):
 @dp.message(lambda message: message.text == "🎁 Пополнить")
 async def btn_topup(message: Message):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="10 ⭐", callback_data="buy_stars_10"),
-            InlineKeyboardButton(text="50 ⭐", callback_data="buy_stars_50"),
-            InlineKeyboardButton(text="100 ⭐", callback_data="buy_stars_100")
-        ]
+        [InlineKeyboardButton(text="10 ⭐", callback_data="buy_stars_10"), InlineKeyboardButton(text="50 ⭐", callback_data="buy_stars_50"), InlineKeyboardButton(text="100 ⭐", callback_data="buy_stars_100")]
     ])
     await message.answer("Выберите, сколько звезд вы хотите купить:", reply_markup=keyboard)
 
@@ -339,15 +401,7 @@ async def btn_topup(message: Message):
 async def process_star_purchase(call: CallbackQuery):
     await call.answer()
     amount = int(call.data.split('_')[2])
-    await bot.send_invoice(
-        chat_id=call.message.chat.id,
-        title="Пополнение баланса",
-        description=f"Покупка {amount} звезд",
-        payload=f"topup_{amount}",
-        provider_token="",
-        currency="XTR",
-        prices=[LabeledPrice(label="Звезды", amount=amount)]
-    )
+    await bot.send_invoice(chat_id=call.message.chat.id, title="Пополнение баланса", description=f"Покупка {amount} звезд", payload=f"topup_{amount}", provider_token="", currency="XTR", prices=[LabeledPrice(label="Звезды", amount=amount)])
 
 @dp.message(lambda message: message.text == "📢 Канал")
 async def btn_channel(message: Message):
@@ -362,7 +416,6 @@ async def btn_case(message: Message):
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
     row = cursor.fetchone()
     conn.close()
-
     now = datetime.now()
     can_open = True
     if row and row[0]:
@@ -373,16 +426,12 @@ async def btn_case(message: Message):
             hours, remainder = divmod(time_left.seconds, 3600)
             minutes, _ = divmod(remainder, 60)
             await message.answer(f"⏳ Вы уже открывали кейс! Следующий можно открыть через {hours} ч. {minutes} мин.")
-
     if can_open:
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📢 Подписаться на канал", url=CHANNEL_URL)],
             [InlineKeyboardButton(text="✅ Проверить подписку и открыть", callback_data="open_case")]
         ])
-        await message.answer(
-            "📦 **Ежедневный кейс!**\n\nЧтобы открыть кейс, подпишитесь на наш Telegram-канал и нажмите кнопку ниже.",
-            reply_markup=keyboard
-        )
+        await message.answer("📦 **Ежедневный кейс!**\n\nЧтобы открыть кейс, подпишитесь на наш Telegram-канал и нажмите кнопку ниже.", reply_markup=keyboard)
 
 @dp.callback_query(lambda call: call.data == "open_case")
 async def process_open_case(call: CallbackQuery):
@@ -392,27 +441,23 @@ async def process_open_case(call: CallbackQuery):
     cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
     row = cursor.fetchone()
-
     now = datetime.now()
     if row and row[0] and now - row[0] < timedelta(hours=24):
         conn.close()
         await call.message.answer("⏳ Вы уже открывали кейс сегодня!")
         return
-
     try:
         member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
         if member.status in ['member', 'administrator', 'creator']:
             reward = 1 if random.random() < 0.7 else 2
             new_balance = get_balance(user_id) + reward
             update_balance(user_id, new_balance)
-
             if row:
                 cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
             else:
                 cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
             conn.commit()
             conn.close()
-
             await call.message.delete()
             await call.message.answer(f"🎉 Вы открыли кейс и получили **{reward} ⭐**!\nБаланс: {new_balance} ⭐")
         else:
