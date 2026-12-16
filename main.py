@@ -245,7 +245,15 @@ async def crash_start(req: CrashStartRequest):
     bet = max(2, min(req.bet, 5000))
     balance = get_balance(user_id)
     if balance < bet:
-        return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
+        return {"success": False, "message": "Недостаточно звезд!", "balance": balance}         
+        
+    if crash_state["active"] and user_id in crash_state["players"]:
+        if not crash_state["players"][user_id]["cashed"]:
+        crash_state["players"][user_id]["cashed"] = True
+        return {"success": False, "message": "Вы вышли из раунда — ставка сгорела!", "balance": balance}
+    else:
+       return {"success": False, "message": "Вы уже забрали в этом раунде!", "balance": balance}
+    
     if not crash_state["active"]:
         crash_state["active"] = True
         crash_state["crash_point"] = generate_crash_point()
