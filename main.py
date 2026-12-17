@@ -51,6 +51,7 @@ def init_db():
     cursor.execute('''CREATE TABLE IF NOT EXISTS inventory (user_id BIGINT, item_id TEXT, quantity INTEGER, PRIMARY KEY (user_id, item_id))''')
     cursor.execute('''CREATE TABLE IF NOT EXISTS cases (user_id BIGINT PRIMARY KEY, last_open TIMESTAMP)''')
     cursor.execute('''ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active TIMESTAMP DEFAULT NOW()''')
+    cursor.execute('''ALTER TABLE users ADD COLUMN IF NOT EXISTS total_deposited INTEGER DEFAULT 0''')
     conn.commit()
     cursor.close()
     conn.close()
@@ -386,6 +387,18 @@ async def process_withdraw(call: CallbackQuery):
     if item_id not in ITEMS: return
     item_name = ITEMS[item_id]['name']
     user_id = call.from_user.id
+
+    # ПРОВЕРКА ДОЛЖНА БЫТЬ ЗДЕСЬ
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT COALESCE(total_deposited, 0) FROM users WHERE user_id = %s', (user_id,))
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    if not row or row[0] < 10:
+        await call.message.answer("❌ Пополните баланс минимум на 10 ⭐, чтобы выводить подарки!")
+        return
+
     if remove_item_from_inventory(user_id, item_id):
         await call.message.answer(f"✅ Заявка на вывод {item_name} создана!\nАдмин свяжется с вами в ближайшее время.")
         try:
@@ -484,6 +497,12 @@ async def payment_received(message: Message):
     new_balance = get_balance(user_id) + amount
     update_balance(user_id, new_balance)
     update_last_active(user_id)
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('UPDATE users SET total_deposited = COALESCE(total_deposited, 0) + %s WHERE user_id = %s', (amount, user_id))
+    conn.commit()
+    cursor.close()
+    conn.close()
     await message.answer(f"✅ Вы пополнили баланс на {amount} звезд!\nБаланс: {new_balance} ⭐")
 
 @dp.message(Command("addstars"))
