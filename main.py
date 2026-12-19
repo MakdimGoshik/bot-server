@@ -243,14 +243,14 @@ def generate_crash_point():
     r = random.random()
     if r < 0.05:
         return 1.01
-    elif r < 0.5:
+    elif r < 0.55:
         return round(random.uniform(1.1, 2.0), 2)
-    elif r < 0.8:
+    elif r < 0.85:
         return round(random.uniform(2.0, 4.0), 2)
-    elif r < 0.95:
+    elif r < 0.97:
         return round(random.uniform(4.0, 8.0), 2)
     else:
-        return round(random.uniform(8.0, 1000.0), 2)
+        return round(random.uniform(8.0, 500.0), 2)
 
 @app.post("/api/crash/start")
 async def crash_start(req: CrashStartRequest):
