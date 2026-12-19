@@ -435,7 +435,7 @@ async def btn_case(message: Message):
     dep_row = cursor.fetchone()
     cursor.close()
     conn.close()
-if not dep_row or dep_row[0] < 10:
+    if not dep_row or dep_row[0] < 10:
     await message.answer("Пополните хотя-бы 10⭐ и ежедневный кейс, вы сможете открывать бесплатно!")
     return
     update_last_active(user_id)
