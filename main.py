@@ -428,6 +428,16 @@ async def btn_channel(message: Message):
 @dp.message(lambda message: message.text == "📦 Ежедневный кейс")
 async def btn_case(message: Message):
     user_id = message.from_user.id
+    # Проверка: пополнял ли пользователь на 10+ ⭐
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT COALESCE(total_deposited, 0) FROM users WHERE user_id = %s', (user_id,))
+    dep_row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+if not dep_row or dep_row[0] < 10:
+    await message.answer("Пополните хотя-бы 10⭐ и ежедневный кейс, вы сможете открывать бесплатно!")
+    return
     update_last_active(user_id)
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
@@ -456,6 +466,16 @@ async def btn_case(message: Message):
 async def process_open_case(call: CallbackQuery):
     await call.answer()
     user_id = call.from_user.id
+    # Проверка пополнения
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT COALESCE(total_deposited, 0) FROM users WHERE user_id = %s', (user_id,))
+    dep_row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+if not dep_row or dep_row[0] < 10:
+    await call.message.answer("Пополните хотя-бы 10⭐ и ежедневный кейс, вы сможете открывать бесплатно!")
+    return
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
