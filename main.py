@@ -177,6 +177,20 @@ class CrashStartRequest(BaseModel):
 class CrashCashoutRequest(BaseModel):
     user_id: int
 
+class RouletteRequest(BaseModel):
+    user_id: int
+    bet: int
+    sector: int
+
+SECTORS = (
+    [{"mult": 10, "color": "#ef4444", "name": "10x"}] * 1 +
+    [{"mult": 5, "color": "#f59e0b", "name": "5x"}] * 5 +
+    [{"mult": 2, "color": "#3b82f6", "name": "2x"}] * 10 +
+    [{"mult": 1, "color": "#10b981", "name": "1x"}] * 10 +
+    [{"mult": 0, "color": "#6b7280", "name": "0x"}] * 20
+)
+SECTOR_WEIGHTS = [1] + [5]*5 + [10]*10 + [10]*10 + [20]*20
+
 crash_state = {
     "active": False,
     "crash_point": 0.0,
@@ -236,7 +250,7 @@ def generate_crash_point():
     elif r < 0.95:
         return round(random.uniform(4.0, 8.0), 2)
     else:
-        return round(random.uniform(8.0, 500.0), 2)
+        return round(random.uniform(8.0, 1000.0), 2)
 
 @app.post("/api/crash/start")
 async def crash_start(req: CrashStartRequest):
@@ -246,18 +260,19 @@ async def crash_start(req: CrashStartRequest):
     bet = max(2, min(req.bet, 5000))
     balance = get_balance(user_id)
     if balance < bet:
-        return {"success": False, "message": "Недостаточно звезд!", "balance": balance}         
-        
+        return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
+
     if crash_state["active"] and user_id in crash_state["players"]:
-       crash_state["active"] = False
-       crash_state["players"] = {}
-    
+        crash_state["active"] = False
+        crash_state["players"] = {}
+
     if not crash_state["active"]:
         crash_state["active"] = True
         crash_state["crash_point"] = generate_crash_point()
         crash_state["start_time"] = datetime.now().timestamp()
         crash_state["players"] = {}
         crash_state["round_id"] += 1
+
     crash_state["players"][user_id] = {"bet": bet, "cashed": False}
     update_balance(user_id, balance - bet)
     return {"success": True, "message": "Ставка принята!", "balance": balance - bet}
@@ -293,6 +308,45 @@ async def crash_status():
         crash_state["active"] = False
         return {"active": False, "crashed": True, "crash_point": crash_state["crash_point"]}
     return {"active": True, "multiplier": round(multiplier, 2), "crash_point": crash_state["crash_point"]}
+
+@app.post("/api/roulette/spin")
+async def roulette_spin(req: RouletteRequest):
+    user_id = req.user_id
+    update_last_active(user_id)
+    bet = max(2, min(req.bet, 5000))
+    balance = get_balance(user_id)
+    if balance < bet:
+        return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
+
+    balance -= bet
+    update_balance(user_id, balance)
+
+    win_index = random.choices(range(len(SECTORS)), weights=SECTOR_WEIGHTS, k=1)[0]
+    sector = SECTORS[win_index]
+
+    won = (sector["mult"] > 0) if req.sector == -1 else (win_index == req.sector)
+
+    if won:
+        win_amount = bet * sector["mult"]
+        balance += win_amount
+        update_balance(user_id, balance)
+        return {
+            "success": True,
+            "message": f"🎉 Победа! Сектор {sector['name']} — выигрыш {win_amount} ⭐",
+            "balance": balance,
+            "win_index": win_index,
+            "sector": sector,
+            "won": True
+        }
+    else:
+        return {
+            "success": False,
+            "message": f"💥 Мимо! Выпал сектор {sector['name']}",
+            "balance": balance,
+            "win_index": win_index,
+            "sector": sector,
+            "won": False
+        }
 
 # --- БОТ ---
 def main_keyboard():
@@ -388,7 +442,6 @@ async def process_withdraw(call: CallbackQuery):
     item_name = ITEMS[item_id]['name']
     user_id = call.from_user.id
 
-    # ПРОВЕРКА ДОЛЖНА БЫТЬ ЗДЕСЬ
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT COALESCE(total_deposited, 0) FROM users WHERE user_id = %s', (user_id,))
@@ -428,7 +481,7 @@ async def btn_channel(message: Message):
 @dp.message(lambda message: message.text == "📦 Ежедневный кейс")
 async def btn_case(message: Message):
     user_id = message.from_user.id
-    # Проверка: пополнял ли пользователь на 10+ ⭐
+    update_last_active(user_id)
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT COALESCE(total_deposited, 0) FROM users WHERE user_id = %s', (user_id,))
@@ -436,9 +489,9 @@ async def btn_case(message: Message):
     cursor.close()
     conn.close()
     if not dep_row or dep_row[0] < 10:
-    await message.answer("Пополните хотя-бы 10⭐ и ежедневный кейс, вы сможете открывать бесплатно!")
-    return
-    update_last_active(user_id)
+        await message.answer("Пополните хотя-бы 10⭐ и ежедневный кейс, вы сможете открывать бесплатно!")
+        return
+
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
@@ -457,25 +510,28 @@ async def btn_case(message: Message):
     if can_open:
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📢 Подписаться на канал", url=CHANNEL_URL)],
-            [InlineKeyboardButton(text=" Подписаться на StarsClaimBot", url="https://t.me/StarsClaimBot?start=QoZhReDB8")],
+            [InlineKeyboardButton(text="🌟 Подписаться на StarsClaimBot", url="https://t.me/StarsClaimBot?start=QoZhReDB8")],
             [InlineKeyboardButton(text="✅ Проверить подписку и открыть", callback_data="open_case")]
         ])
-        await message.answer("📦 **Ежедневный кейс!**\n\nЧтобы открыть кейс, подпишитесь на наш Telegram-канал и нажмите кнопку ниже.", reply_markup=keyboard)
+        await message.answer(
+            "📦 **Ежедневный кейс!**\n\nЧтобы открыть кейс, подпишитесь на наш Telegram-канал и на @StarsClaimBot, затем нажмите кнопку ниже.",
+            reply_markup=keyboard
+        )
 
 @dp.callback_query(lambda call: call.data == "open_case")
 async def process_open_case(call: CallbackQuery):
     await call.answer()
     user_id = call.from_user.id
-    # Проверка пополнения
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT COALESCE(total_deposited, 0) FROM users WHERE user_id = %s', (user_id,))
     dep_row = cursor.fetchone()
     cursor.close()
     conn.close()
-if not dep_row or dep_row[0] < 10:
-    await call.message.answer("Пополните хотя-бы 10⭐ и ежедневный кейс, вы сможете открывать бесплатно!")
-    return
+    if not dep_row or dep_row[0] < 10:
+        await call.message.answer("Пополните хотя-бы 10⭐ и ежедневный кейс, вы сможете открывать бесплатно!")
+        return
+
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
@@ -485,6 +541,7 @@ if not dep_row or dep_row[0] < 10:
         conn.close()
         await call.message.answer("⏳ Вы уже открывали кейс сегодня!")
         return
+
     try:
         member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
         if member.status in ['member', 'administrator', 'creator']:
