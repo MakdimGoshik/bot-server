@@ -447,6 +447,7 @@ async def btn_case(message: Message):
     if can_open:
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📢 Подписаться на канал", url=CHANNEL_URL)],
+            [InlineKeyboardButton(text=" Подписаться на StarsClaimBot", url="https://t.me/StarsClaimBot?start=QoZhReDB8")],
             [InlineKeyboardButton(text="✅ Проверить подписку и открыть", callback_data="open_case")]
         ])
         await message.answer("📦 **Ежедневный кейс!**\n\nЧтобы открыть кейс, подпишитесь на наш Telegram-канал и нажмите кнопку ниже.", reply_markup=keyboard)
