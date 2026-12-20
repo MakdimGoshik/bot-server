@@ -182,10 +182,16 @@ class RouletteRequest(BaseModel):
     bet: int
     sector: int
 
-class StepLuckRequest(BaseModel):
+class StepLuckStartRequest(BaseModel):
     user_id: int
     bet: int
     difficulty: str
+
+class StepLuckStepRequest(BaseModel):
+    user_id: int
+
+class StepLuckCashoutRequest(BaseModel):
+    user_id: int
 
 # ====== СЕКТОРА РУЛЕТКИ ======
 SECTORS = (
@@ -198,12 +204,12 @@ SECTORS = (
 )
 SECTOR_WEIGHTS = [1] + [5]*5 + [5]*5 + [8]*8 + [10]*10 + [20]*20
 
-# ====== STEP LUCK КОНФИГ ======
+# ====== STEP LUCK КОНФИГ (5 шагов) ======
 STEP_CONFIGS = {
-    "easy":     {"winChance": 0.70, "mults": [1.45, 2.22, 3.47]},
-    "medium":   {"winChance": 0.55, "mults": [1.60, 2.80, 4.20]},
-    "hard":     {"winChance": 0.40, "mults": [1.80, 3.20, 5.10]},
-    "hardcore": {"winChance": 0.25, "mults": [2.20, 4.00, 6.50]}
+    "easy":     {"winChance": 0.75, "mults": [1.15, 1.45, 1.90, 2.50, 3.47]},
+    "medium":   {"winChance": 0.60, "mults": [1.30, 1.80, 2.60, 3.80, 5.50]},
+    "hard":     {"winChance": 0.45, "mults": [1.50, 2.20, 3.30, 5.00, 7.50]},
+    "hardcore": {"winChance": 0.30, "mults": [1.80, 3.00, 5.00, 8.00, 12.00]}
 }
 
 crash_state = {
@@ -213,6 +219,8 @@ crash_state = {
     "players": {},
     "round_id": 0
 }
+
+step_state = {}
 
 @app.get("/api/online")
 async def api_online():
@@ -363,8 +371,9 @@ async def roulette_spin(req: RouletteRequest):
             "won": False
         }
 
-@app.post("/api/stepluck/play")
-async def stepluck_play(req: StepLuckRequest):
+# ====== STEP LUCK: СТАРТ ======
+@app.post("/api/stepluck/start")
+async def stepluck_start(req: StepLuckStartRequest):
     user_id = req.user_id
     update_last_active(user_id)
     bet = max(2, min(req.bet, 5000))
@@ -373,46 +382,107 @@ async def stepluck_play(req: StepLuckRequest):
         return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
 
     config = STEP_CONFIGS.get(req.difficulty, STEP_CONFIGS["easy"])
-    mults = config["mults"]
-    win_chance = config["winChance"]
 
-    # Списываем ставку
     balance -= bet
     update_balance(user_id, balance)
 
-    # Планируем результат
-    passed = 0
-    final_mult = 0
-    won = False
-    for i in range(len(mults)):
-        if random.random() < win_chance:
-            passed = i + 1
-            final_mult = mults[i]
-            won = True
-        else:
-            break
+    step_state[user_id] = {
+        "bet": bet,
+        "step": 0,
+        "difficulty": req.difficulty,
+        "mults": config["mults"],
+        "winChance": config["winChance"],
+        "active": True
+    }
+    return {
+        "success": True,
+        "balance": balance,
+        "step": 0,
+        "mults": config["mults"],
+        "message": "Ставка принята!"
+    }
 
-    if won:
-        win_amount = int(bet * final_mult)
-        balance += win_amount
-        update_balance(user_id, balance)
+# ====== STEP LUCK: СДЕЛАТЬ ШАГ ======
+@app.post("/api/stepluck/step")
+async def stepluck_step(req: StepLuckStepRequest):
+    user_id = req.user_id
+    update_last_active(user_id)
+    st = step_state.get(user_id)
+    if not st or not st.get("active"):
+        return {"success": False, "message": "Игра не активна"}
+
+    if st["step"] >= len(st["mults"]):
+        return {"success": False, "message": "Достигнут максимум шагов"}
+
+    if random.random() < st["winChance"]:
+        st["step"] += 1
+        mult = st["mults"][st["step"] - 1]
+        win_amount = int(st["bet"] * mult)
+        if st["step"] >= len(st["mults"]):
+            # Дошли до конца — автоматически забираем
+            balance = get_balance(user_id) + win_amount
+            update_balance(user_id, balance)
+            st["active"] = False
+            step_state[user_id] = st
+            return {
+                "success": True,
+                "balance": balance,
+                "step": st["step"],
+                "final_mult": mult,
+                "win_amount": win_amount,
+                "finished": True,
+                "won": True,
+                "message": f"🎉 Дошли до конца! Выигрыш {win_amount} ⭐"
+            }
         return {
             "success": True,
-            "message": f"🎉 Победа! x{final_mult} — выигрыш {win_amount} ⭐",
-            "balance": balance,
-            "passed": passed,
-            "final_mult": final_mult,
-            "won": True
+            "step": st["step"],
+            "final_mult": mult,
+            "win_amount": win_amount,
+            "finished": False,
+            "won": True,
+            "message": f"Шаг {st['step']} — x{mult}"
         }
     else:
+        st["active"] = False
+        step_state[user_id] = st
         return {
-            "success": False,
-            "message": f"💥 Проигрыш! Потеряно {bet} ⭐",
-            "balance": balance,
-            "passed": 0,
+            "success": True,
+            "step": st["step"],
             "final_mult": 0,
-            "won": False
+            "win_amount": 0,
+            "finished": True,
+            "won": False,
+            "balance": get_balance(user_id),
+            "message": "💥 Споткнулись! Вы потеряли ставку"
         }
+
+# ====== STEP LUCK: ЗАБРАТЬ ======
+@app.post("/api/stepluck/cashout")
+async def stepluck_cashout(req: StepLuckCashoutRequest):
+    user_id = req.user_id
+    update_last_active(user_id)
+    st = step_state.get(user_id)
+    if not st or not st.get("active"):
+        return {"success": False, "message": "Игра не активна"}
+
+    if st["step"] == 0:
+        return {"success": False, "message": "Вы ещё не сделали ни одного шага"}
+
+    mult = st["mults"][st["step"] - 1]
+    win_amount = int(st["bet"] * mult)
+    balance = get_balance(user_id) + win_amount
+    update_balance(user_id, balance)
+    st["active"] = False
+    step_state[user_id] = st
+    return {
+        "success": True,
+        "balance": balance,
+        "step": st["step"],
+        "final_mult": mult,
+        "win_amount": win_amount,
+        "message": f"✅ Забрано {win_amount} ⭐ (x{mult})"
+    }
 
 # --- БОТ ---
 def main_keyboard():
