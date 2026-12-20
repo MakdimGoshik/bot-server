@@ -182,8 +182,12 @@ class RouletteRequest(BaseModel):
     bet: int
     sector: int
 
-# ====== СЕКТОРА РУЛЕТКИ (ОБНОВЛЕНО) ======
-# 3x — 5 секторов, 2x — 8 секторов (было 10)
+class StepLuckRequest(BaseModel):
+    user_id: int
+    bet: int
+    difficulty: str
+
+# ====== СЕКТОРА РУЛЕТКИ ======
 SECTORS = (
     [{"mult": 10, "color": "#ef4444", "name": "10x"}] * 1 +
     [{"mult": 5, "color": "#f59e0b", "name": "5x"}] * 5 +
@@ -193,7 +197,14 @@ SECTORS = (
     [{"mult": 0, "color": "#6b7280", "name": "0x"}] * 20
 )
 SECTOR_WEIGHTS = [1] + [5]*5 + [5]*5 + [8]*8 + [10]*10 + [20]*20
-# =========================================
+
+# ====== STEP LUCK КОНФИГ ======
+STEP_CONFIGS = {
+    "easy":     {"winChance": 0.70, "mults": [1.45, 2.22, 3.47]},
+    "medium":   {"winChance": 0.55, "mults": [1.60, 2.80, 4.20]},
+    "hard":     {"winChance": 0.40, "mults": [1.80, 3.20, 5.10]},
+    "hardcore": {"winChance": 0.25, "mults": [2.20, 4.00, 6.50]}
+}
 
 crash_state = {
     "active": False,
@@ -349,6 +360,57 @@ async def roulette_spin(req: RouletteRequest):
             "balance": balance,
             "win_index": win_index,
             "sector": sector,
+            "won": False
+        }
+
+@app.post("/api/stepluck/play")
+async def stepluck_play(req: StepLuckRequest):
+    user_id = req.user_id
+    update_last_active(user_id)
+    bet = max(2, min(req.bet, 5000))
+    balance = get_balance(user_id)
+    if balance < bet:
+        return {"success": False, "message": "Недостаточно звезд!", "balance": balance}
+
+    config = STEP_CONFIGS.get(req.difficulty, STEP_CONFIGS["easy"])
+    mults = config["mults"]
+    win_chance = config["winChance"]
+
+    # Списываем ставку
+    balance -= bet
+    update_balance(user_id, balance)
+
+    # Планируем результат
+    passed = 0
+    final_mult = 0
+    won = False
+    for i in range(len(mults)):
+        if random.random() < win_chance:
+            passed = i + 1
+            final_mult = mults[i]
+            won = True
+        else:
+            break
+
+    if won:
+        win_amount = int(bet * final_mult)
+        balance += win_amount
+        update_balance(user_id, balance)
+        return {
+            "success": True,
+            "message": f"🎉 Победа! x{final_mult} — выигрыш {win_amount} ⭐",
+            "balance": balance,
+            "passed": passed,
+            "final_mult": final_mult,
+            "won": True
+        }
+    else:
+        return {
+            "success": False,
+            "message": f"💥 Проигрыш! Потеряно {bet} ⭐",
+            "balance": balance,
+            "passed": 0,
+            "final_mult": 0,
             "won": False
         }
 
