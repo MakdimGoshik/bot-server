@@ -182,14 +182,18 @@ class RouletteRequest(BaseModel):
     bet: int
     sector: int
 
+# ====== СЕКТОРА РУЛЕТКИ (ОБНОВЛЕНО) ======
+# 3x — 5 секторов, 2x — 8 секторов (было 10)
 SECTORS = (
     [{"mult": 10, "color": "#ef4444", "name": "10x"}] * 1 +
     [{"mult": 5, "color": "#f59e0b", "name": "5x"}] * 5 +
-    [{"mult": 2, "color": "#3b82f6", "name": "2x"}] * 10 +
+    [{"mult": 3, "color": "#a855f7", "name": "3x"}] * 5 +
+    [{"mult": 2, "color": "#3b82f6", "name": "2x"}] * 8 +
     [{"mult": 1, "color": "#10b981", "name": "1x"}] * 10 +
     [{"mult": 0, "color": "#6b7280", "name": "0x"}] * 20
 )
-SECTOR_WEIGHTS = [1] + [5]*5 + [10]*10 + [10]*10 + [20]*20
+SECTOR_WEIGHTS = [1] + [5]*5 + [5]*5 + [8]*8 + [10]*10 + [20]*20
+# =========================================
 
 crash_state = {
     "active": False,
