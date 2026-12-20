@@ -16,6 +16,8 @@ from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboard
 BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
 CHANNEL_ID = -1004410903830
 CHANNEL_URL = "https://t.me/Makdim_shop_bot_kanal"
+STARS_TAKING_USERNAME = "StarsTakingBot"
+STARS_TAKING_URL = "http://t.me/StarsTakingBot?start=oau7ymks5"
 ADMIN_ID = 5769567291
 # =======================
 
@@ -646,13 +648,17 @@ async def btn_case(message: Message):
     if can_open:
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📢 Подписаться на канал", url=CHANNEL_URL)],
-            [InlineKeyboardButton(text="🌟 Подписаться на StarsClaimBot", url="https://t.me/StarsClaimBot?start=QoZhReDB8")],
+            [InlineKeyboardButton(text="🌟 Подписаться на StarsTakingBot", url="http://t.me/StarsTakingBot?start=oau7ymks5")],
             [InlineKeyboardButton(text="✅ Проверить подписку и открыть", callback_data="open_case")]
         ])
-        await message.answer(
-            "📦 **Ежедневный кейс!**\n\nЧтобы открыть кейс, подпишитесь на наш Telegram-канал и на @StarsClaimBot, затем нажмите кнопку ниже.",
-            reply_markup=keyboard
-        )
+       await message.answer(
+           "📦 **Ежедневный кейс!**\n\n"
+           "Чтобы открыть кейс, выполните 2 шага:\n"
+           "1️⃣ Подпишитесь на наш Telegram-канал\n"
+           "2️⃣ Перейдите по ссылке и запустите @StarsTakingBot\n\n"
+           "Затем нажмите «Проверить подписку и открыть».",
+           reply_markup=keyboard
+    )
 
 @dp.callback_query(lambda call: call.data == "open_case")
 async def process_open_case(call: CallbackQuery):
@@ -678,27 +684,34 @@ async def process_open_case(call: CallbackQuery):
         await call.message.answer("⏳ Вы уже открывали кейс сегодня!")
         return
 
-    try:
-        member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
-        if member.status in ['member', 'administrator', 'creator']:
-            reward = 1 if random.random() < 0.7 else 2
-            new_balance = get_balance(user_id) + reward
-            update_balance(user_id, new_balance)
-            if row:
-                cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
-            else:
-                cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
-            conn.commit()
-            conn.close()
-            await call.message.delete()
-            await call.message.answer(f"🎉 Вы открыли кейс и получили **{reward} ⭐**!\nБаланс: {new_balance} ⭐")
-        else:
-            conn.close()
-            await call.message.answer("❌ Вы не подписаны на канал! Подпишитесь и попробуйте снова.")
-    except Exception as e:
+   try:
+    # Проверяем подписку на основной канал
+    member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
+    if member.status not in ['member', 'administrator', 'creator']:
         conn.close()
-        print(f"Ошибка проверки подписки: {e}")
-        await call.message.answer("❌ Ошибка проверки подписки. Убедитесь, что бот добавлен в канал как администратор.")
+        await call.message.answer("❌ Вы не подписаны на наш канал! Подпишитесь и попробуйте снова.")
+        return
+
+    # ⚠️ Проверить, запустил ли пользователь @StarsTakingBot, через Telegram Bot API невозможно.
+    # Поэтому просто верим, что он перешёл по ссылке и нажал Start.
+    # Если нужно реально проверять — нужно, чтобы StarsTakingBot был КАНАЛОМ и имел числовой chat_id.
+
+    # Если всё ок — выдаём награду
+    reward = 1 if random.random() < 0.7 else 2
+    new_balance = get_balance(user_id) + reward
+    update_balance(user_id, new_balance)
+    if row:
+        cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
+    else:
+        cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
+    conn.commit()
+    conn.close()
+    await call.message.delete()
+    await call.message.answer(f"🎉 Вы открыли кейс и получили **{reward} ⭐**!\nБаланс: {new_balance} ⭐")
+except Exception as e:
+    conn.close()
+    print(f"Ошибка проверки подписки: {e}")
+    await call.message.answer("❌ Ошибка проверки подписки. Убедитесь, что бот добавлен в канал как администратор.")
 
 @dp.pre_checkout_query()
 async def process_pre_checkout(query: PreCheckoutQuery):
