@@ -622,16 +622,6 @@ async def btn_case(message: Message):
     update_last_active(user_id)
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
-    cursor.execute('SELECT COALESCE(total_deposited, 0) FROM users WHERE user_id = %s', (user_id,))
-    dep_row = cursor.fetchone()
-    cursor.close()
-    conn.close()
-    if not dep_row or dep_row[0] < 10:
-        await message.answer("Пополните хотя-бы 10⭐ и ежедневный кейс, вы сможете открывать бесплатно!")
-        return
-
-    conn = psycopg2.connect(DATABASE_URL)
-    cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
     row = cursor.fetchone()
     conn.close()
@@ -639,9 +629,9 @@ async def btn_case(message: Message):
     can_open = True
     if row and row[0]:
         last_open = row[0]
-        if now - last_open < timedelta(hours=24):
+        if now - last_open < timedelta(hours=48):
             can_open = False
-            time_left = timedelta(hours=24) - (now - last_open)
+            time_left = timedelta(hours=48) - (now - last_open)
             hours, remainder = divmod(time_left.seconds, 3600)
             minutes, _ = divmod(remainder, 60)
             await message.answer(f"⏳ Вы уже открывали кейс! Следующий можно открыть через {hours} ч. {minutes} мин.")
@@ -664,24 +654,16 @@ async def btn_case(message: Message):
 async def process_open_case(call: CallbackQuery):
     await call.answer()
     user_id = call.from_user.id
-    conn = psycopg2.connect(DATABASE_URL)
-    cursor = conn.cursor()
-    cursor.execute('SELECT COALESCE(total_deposited, 0) FROM users WHERE user_id = %s', (user_id,))
-    dep_row = cursor.fetchone()
-    cursor.close()
-    conn.close()
-    if not dep_row or dep_row[0] < 10:
-        await call.message.answer("Пополните хотя-бы 10⭐ и ежедневный кейс, вы сможете открывать бесплатно!")
-        return
-
+   
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
     row = cursor.fetchone()
     now = datetime.now()
-    if row and row[0] and now - row[0] < timedelta(hours=24):
+    
+    if row and row[0] and now - row[0] < timedelta(hours=48):
         conn.close()
-        await call.message.answer("⏳ Вы уже открывали кейс сегодня!")
+        await call.message.answer("⏳ Вы уже открывали кейс сегодня! Следующий можно открыть через 48 часов.")
         return
 
    try:
