@@ -619,10 +619,76 @@ async def btn_cases_menu(message: Message):
     update_last_active(message.from_user.id)
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📦 Ежедневный кейс (бесплатно)", callback_data="daily_case")]
+        [InlineKeyboardButton(text=" Фарм кейс (1 stars)", callback_data="farm_case")]
     ])
     await message.answer(
         "🎁 **Кейсы**\n\nВыберите кейс, который хотите открыть:",
         reply_markup=keyboard,
+        parse_mode="Markdown"
+    )
+
+@dp.callback_query(lambda call: call.data == "farm_case")
+async def farm_case_handler(call: CallbackQuery):
+    await call.answer()
+    user_id = call.from_user.id
+    update_last_active(user_id)
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Открыть Фарм кейс (1 ⭐)", callback_data="open_farm_case")]
+    ])
+    await call.message.answer(
+        "🚜 **Фарм кейс**\n\n"
+        "Стоимость открытия: **1 ⭐**\n\n"
+        "Что может выпасть:\n"
+        "• 0 ⭐ — 70%\n"
+        "• 2 ⭐ — 20%\n"
+        "• 3 ⭐ — 10%\n\n"
+        "Нажмите кнопку, чтобы открыть!",
+        reply_markup=keyboard,
+        parse_mode="Markdown"
+    )
+
+@dp.callback_query(lambda call: call.data == "open_farm_case")
+async def open_farm_case(call: CallbackQuery):
+    await call.answer()
+    user_id = call.from_user.id
+    update_last_active(user_id)
+
+    balance = get_balance(user_id)
+    if balance < 1:
+        await call.message.answer("❌ Недостаточно звезд! Нужно 1 ⭐.")
+        return
+
+    # Списываем 1⭐
+    balance -= 1
+    update_balance(user_id, balance)
+
+    # Анимация
+    anim_msg = await call.message.answer("🚜 Открываем Фарм кейс...")
+    frames = ["🚜", "🔓", "✨", "🎉", "⭐"]
+    for i in range(4):
+        await asyncio.sleep(0.4)
+        await anim_msg.edit_text(f"{frames[i % len(frames)]} Открываем Фарм кейс...")
+
+    # Шансы: 0 — 70%, 2 — 20%, 3 — 10%
+    r = random.random()
+    if r < 0.70:
+        reward = 0
+    elif r < 0.90:
+        reward = 2
+    else:
+        reward = 3
+
+    new_balance = get_balance(user_id) + reward
+    update_balance(user_id, new_balance)
+
+    if reward == 0:
+        result_text = "😔 Пусто! Выпало **0 ⭐**."
+    else:
+        result_text = f"🎉 Вы выиграли **{reward} ⭐**!"
+
+    await anim_msg.edit_text(
+        f"{result_text}\nБаланс: {new_balance} ⭐",
         parse_mode="Markdown"
     )
 
