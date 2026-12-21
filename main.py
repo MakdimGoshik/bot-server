@@ -16,8 +16,6 @@ from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboard
 BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
 CHANNEL_ID = -1004410903830
 CHANNEL_URL = "https://t.me/Makdim_shop_bot_kanal"
-STARS_TAKING_USERNAME = "StarsTakingBot"
-STARS_TAKING_URL = "http://t.me/StarsTakingBot?start=oau7ymks5"
 ADMIN_ID = 5769567291
 # =======================
 
@@ -206,7 +204,7 @@ SECTORS = (
 )
 SECTOR_WEIGHTS = [1] + [5]*5 + [5]*5 + [8]*8 + [10]*10 + [20]*20
 
-# ====== STEP LUCK КОНФИГ (5 шагов) ======
+# ====== STEP LUCK КОНФИГ ======
 STEP_CONFIGS = {
     "easy":     {"winChance": 0.75, "mults": [1.15, 1.45, 1.90, 2.50, 3.47]},
     "medium":   {"winChance": 0.60, "mults": [1.30, 1.80, 2.60, 3.80, 5.50]},
@@ -421,7 +419,6 @@ async def stepluck_step(req: StepLuckStepRequest):
         mult = st["mults"][st["step"] - 1]
         win_amount = int(st["bet"] * mult)
         if st["step"] >= len(st["mults"]):
-            # Дошли до конца — автоматически забираем
             balance = get_balance(user_id) + win_amount
             update_balance(user_id, balance)
             st["active"] = False
@@ -620,11 +617,13 @@ async def btn_channel(message: Message):
 async def btn_case(message: Message):
     user_id = message.from_user.id
     update_last_active(user_id)
+
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
     row = cursor.fetchone()
     conn.close()
+
     now = datetime.now()
     can_open = True
     if row and row[0]:
@@ -636,50 +635,46 @@ async def btn_case(message: Message):
             hours, remainder = divmod(total_sec, 3600)
             minutes, _ = divmod(remainder, 60)
             await message.answer(f"⏳ Вы уже открывали кейс! Следующий можно открыть через {hours} ч. {minutes} мин.")
+
     if can_open:
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📢 Подписаться на канал", url=CHANNEL_URL)],
             [InlineKeyboardButton(text="🌟 Подписаться на StarsTakingBot", url="http://t.me/StarsTakingBot?start=oau7ymks5")],
             [InlineKeyboardButton(text="✅ Проверить подписку и открыть", callback_data="open_case")]
         ])
-    await message.answer(
-           "📦 **Ежедневный кейс!**\n\n"
-           "Чтобы открыть кейс, выполните 2 шага:\n"
-           "1️⃣ Подпишитесь на наш Telegram-канал\n"
-           "2️⃣ Перейдите по ссылке и запустите @StarsTakingBot\n\n"
-           "Затем нажмите «Проверить подписку и открыть».",
-           reply_markup=keyboard
-    )
+        await message.answer(
+            "📦 **Ежедневный кейс!**\n\n"
+            "Кейс бесплатный! Чтобы открыть его, выполните 2 шага:\n"
+            "1️⃣ Подпишитесь на наш Telegram-канал\n"
+            "2️⃣ Перейдите по ссылке и запустите @StarsTakingBot\n\n"
+            "Затем нажмите «Проверить подписку и открыть».",
+            reply_markup=keyboard,
+            parse_mode="Markdown"
+        )
 
 @dp.callback_query(lambda call: call.data == "open_case")
 async def process_open_case(call: CallbackQuery):
     await call.answer()
     user_id = call.from_user.id
-   
+
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
     row = cursor.fetchone()
     now = datetime.now()
-    
+
     if row and row[0] and now - row[0] < timedelta(hours=48):
         conn.close()
-        await call.message.answer("⏳ Вы уже открывали кейс сегодня! Следующий можно открыть через 48 часов.")
+        await call.message.answer("⏳ Вы уже открывали кейс! Следующий можно открыть через 48 часов.")
         return
 
     try:
-        # Проверяем подписку на основной канал
         member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
         if member.status not in ['member', 'administrator', 'creator']:
             conn.close()
             await call.message.answer("❌ Вы не подписаны на наш канал! Подпишитесь и попробуйте снова.")
             return
 
-        # ⚠️ Проверить, запустил ли пользователь @StarsTakingBot, через Telegram Bot API невозможно.
-        # Поэтому просто верим, что он перешёл по ссылке и нажал Start.
-        # Если нужно реально проверять — нужно, чтобы StarsTakingBot был КАНАЛОМ и имел числовой chat_id.
-
-        # Если всё ок — выдаём награду
         reward = 1 if random.random() < 0.7 else 2
         new_balance = get_balance(user_id) + reward
         update_balance(user_id, new_balance)
@@ -693,11 +688,11 @@ async def process_open_case(call: CallbackQuery):
         await call.message.answer(
             f"🎉 Вы открыли кейс и получили **{reward} ⭐**!\nБаланс: {new_balance} ⭐",
             parse_mode="Markdown"
-     )
- except Exception as e:
-     conn.close()
-     print(f"Ошибка проверки подписки: {e}")
-     await call.message.answer("❌ Ошибка проверки подписки. Убедитесь, что бот добавлен в канал как администратор.")
+        )
+    except Exception as e:
+        conn.close()
+        print(f"Ошибка проверки подписки: {e}")
+        await call.message.answer("❌ Ошибка проверки подписки. Убедитесь, что бот добавлен в канал как администратор.")
 
 @dp.pre_checkout_query()
 async def process_pre_checkout(query: PreCheckoutQuery):
