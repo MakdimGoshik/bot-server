@@ -641,7 +641,7 @@ async def btn_case(message: Message):
             [InlineKeyboardButton(text="🌟 Подписаться на StarsTakingBot", url="http://t.me/StarsTakingBot?start=oau7ymks5")],
             [InlineKeyboardButton(text="✅ Проверить подписку и открыть", callback_data="open_case")]
         ])
-       await message.answer(
+    await message.answer(
            "📦 **Ежедневный кейс!**\n\n"
            "Чтобы открыть кейс, выполните 2 шага:\n"
            "1️⃣ Подпишитесь на наш Telegram-канал\n"
