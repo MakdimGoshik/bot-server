@@ -665,23 +665,23 @@ async def open_farm_case(call: CallbackQuery):
 
     # Анимация
     anim_msg = await call.message.answer("🚜 Открываем Фарм кейс...")
-frames = [
-    "🚜 Открываем Фарм кейс...",
-    "🔓 Открываем Фарм кейс...",
-    "✨ Открываем Фарм кейс...",
-    "🎉 Открываем Фарм кейс...",
-    "⭐ Открываем Фарм кейс...",
-]
-last_text = None
-for text in frames:
-    if text == last_text:
-        continue
-    try:
-        await anim_msg.edit_text(text)
-        last_text = text
-    except Exception:
-        pass
-    await asyncio.sleep(0.4)
+    frames = [
+        "🚜 Открываем Фарм кейс...",
+        "🔓 Открываем Фарм кейс...",
+        "✨ Открываем Фарм кейс...",
+        "🎉 Открываем Фарм кейс...",
+        "⭐ Открываем Фарм кейс...",
+    ]
+    last_text = None
+    for text in frames:
+        if text == last_text:
+            continue
+        try:
+            await anim_msg.edit_text(text)
+            last_text = text
+        except Exception:
+            pass
+        await asyncio.sleep(0.4)
     # Шансы: 0 — 70%, 2 — 20%, 3 — 10%
     r = random.random()
     if r < 0.70:
