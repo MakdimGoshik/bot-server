@@ -25,22 +25,22 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 
 ITEMS = {
     "diamond": {"name": "Алмаз 💎", "price": 100},
-    "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 500},
+    "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 525},
     "rose": {"name": "Роза 🌹", "price": 25},
     "bear": {"name": "Мишка 🧸", "price": 15},
     "rocket": {"name": "Ракета 🚀", "price": 50},
-    "snoop_dog": {"name": "Snopp Dog 🐶", "price": 710},
-    "hex_pot": {"name": "Hex Pot 🍯", "price": 550},
-    "input_key": {"name": "Input Key 🗝️", "price": 670},
-    "myth_mask": {"name": "Myth Mask 🎭", "price": 970},
+    "snoop_dog": {"name": "Snopp Dog 🐶", "price": 740},
+    "hex_pot": {"name": "Hex Pot 🍯", "price": 530},
+    "input_key": {"name": "Input Key 🗝️", "price": 700},
+    "myth_mask": {"name": "Myth Mask 🎭", "price": 1000},
     "toy_bear": {"name": "Toy Bear 🧸", "price": 3500},
-    "swiss_watch": {"name": "Swiss Watch ⌚", "price": 6100},
-    "diamond_ring": {"name": "Diamond Ring 💍", "price": 4100},
+    "swiss_watch": {"name": "Swiss Watch ⌚", "price": 6000},
+    "diamond_ring": {"name": "Diamond Ring 💍", "price": 3850},
     "durov_cap": {"name": "Durov's Cap 🧢", "price": 40000},
-    "precious_peach": {"name": "Precious Peach 🍑", "price": 25000},
-    "kissed_frog": {"name": "Kissed Frog 🐸", "price": 6300},
+    "precious_peach": {"name": "Precious Peach 🍑", "price": 26000},
+    "kissed_frog": {"name": "Kissed Frog 🐸", "price": 6000},
     "instant_ramen": {"name": "Instant Ramen 🍜", "price": 520},
-    "chill_flame": {"name": "Chill Flame 🔥", "price": 535}
+    "chill_flame": {"name": "Chill Flame 🔥", "price": 545}
 }
 
 # --- БАЗА ДАННЫХ ---
