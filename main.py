@@ -619,7 +619,7 @@ async def btn_cases_menu(message: Message):
     update_last_active(message.from_user.id)
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📦 Ежедневный кейс (бесплатно)", callback_data="daily_case")]
-        [InlineKeyboardButton(text=" Фарм кейс (1 stars)", callback_data="farm_case")]
+        [InlineKeyboardButton(text="🚜 Фарм кейс (1 stars)", callback_data="farm_case")]
     ])
     await message.answer(
         "🎁 **Кейсы**\n\nВыберите кейс, который хотите открыть:",
