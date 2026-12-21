@@ -666,34 +666,37 @@ async def process_open_case(call: CallbackQuery):
         await call.message.answer("⏳ Вы уже открывали кейс сегодня! Следующий можно открыть через 48 часов.")
         return
 
-    try:
-        # Проверяем подписку на основной канал
-        member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
-        if member.status not in ['member', 'administrator', 'creator']:
-            conn.close()
-            await call.message.answer("❌ Вы не подписаны на наш канал! Подпишитесь и попробуйте снова.")
-            return
-
-        # ⚠️ Проверить, запустил ли пользователь @StarsTakingBot, через Telegram Bot API невозможно.
-        # Поэтому просто верим, что он перешёл по ссылке и нажал Start.
-        # Если нужно реально проверять — нужно, чтобы StarsTakingBot был КАНАЛОМ и имел числовой chat_id.
-
-        # Если всё ок — выдаём награду
-        reward = 1 if random.random() < 0.7 else 2
-        new_balance = get_balance(user_id) + reward
-        update_balance(user_id, new_balance)
-        if row:
-            cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
-        else:
-            cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
-        conn.commit()
+try:
+    # Проверяем подписку на основной канал
+    member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
+    if member.status not in ['member', 'administrator', 'creator']:
         conn.close()
-        await call.message.delete()
-        await call.message.answer(f"🎉 Вы открыли кейс и получили **{reward} ⭐**!\nБаланс: {new_balance} ⭐")
-    except Exception as e:
-        conn.close()
-        print(f"Ошибка проверки подписки: {e}")
-        await call.message.answer("❌ Ошибка проверки подписки. Убедитесь, что бот добавлен в канал как администратор.")
+        await call.message.answer("❌ Вы не подписаны на наш канал! Подпишитесь и попробуйте снова.")
+        return
+
+    # ⚠️ Проверить, запустил ли пользователь @StarsTakingBot, через Telegram Bot API невозможно.
+    # Поэтому просто верим, что он перешёл по ссылке и нажал Start.
+    # Если нужно реально проверять — нужно, чтобы StarsTakingBot был КАНАЛОМ и имел числовой chat_id.
+
+    # Если всё ок — выдаём награду
+    reward = 1 if random.random() < 0.7 else 2
+    new_balance = get_balance(user_id) + reward
+    update_balance(user_id, new_balance)
+    if row:
+        cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
+    else:
+        cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
+    conn.commit()
+    conn.close()
+    await call.message.delete()
+    await call.message.answer(
+        f"🎉 Вы открыли кейс и получили **{reward} ⭐**!\nБаланс: {new_balance} ⭐",
+        parse_mode="Markdown"
+    )
+except Exception as e:
+    conn.close()
+    print(f"Ошибка проверки подписки: {e}")
+    await call.message.answer("❌ Ошибка проверки подписки. Убедитесь, что бот добавлен в канал как администратор.")
 
 @dp.pre_checkout_query()
 async def process_pre_checkout(query: PreCheckoutQuery):
