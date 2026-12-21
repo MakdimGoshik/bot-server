@@ -632,6 +632,7 @@ async def btn_case(message: Message):
         if now - last_open < timedelta(hours=48):
             can_open = False
             time_left = timedelta(hours=48) - (now - last_open)
+            total_sec = int(time_left.total_seconds())
             hours, remainder = divmod(time_left.seconds, 3600)
             minutes, _ = divmod(remainder, 60)
             await message.answer(f"⏳ Вы уже открывали кейс! Следующий можно открыть через {hours} ч. {minutes} мин.")
