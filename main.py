@@ -25,22 +25,22 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 
 ITEMS = {
     "diamond": {"name": "Алмаз 💎", "price": 100},
-    "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 525},
+    "ice_cream": {"name": "Vice Ice Cream 🍦", "price": 500},
     "rose": {"name": "Роза 🌹", "price": 25},
     "bear": {"name": "Мишка 🧸", "price": 15},
     "rocket": {"name": "Ракета 🚀", "price": 50},
-    "snoop_dog": {"name": "Snopp Dog 🐶", "price": 740},
-    "hex_pot": {"name": "Hex Pot 🍯", "price": 530},
-    "input_key": {"name": "Input Key 🗝️", "price": 700},
-    "myth_mask": {"name": "Myth Mask 🎭", "price": 1000},
+    "snoop_dog": {"name": "Snopp Dog 🐶", "price": 710},
+    "hex_pot": {"name": "Hex Pot 🍯", "price": 550},
+    "input_key": {"name": "Input Key 🗝️", "price": 670},
+    "myth_mask": {"name": "Myth Mask 🎭", "price": 970},
     "toy_bear": {"name": "Toy Bear 🧸", "price": 3500},
-    "swiss_watch": {"name": "Swiss Watch ⌚", "price": 6000},
-    "diamond_ring": {"name": "Diamond Ring 💍", "price": 3850},
+    "swiss_watch": {"name": "Swiss Watch ⌚", "price": 6100},
+    "diamond_ring": {"name": "Diamond Ring 💍", "price": 4100},
     "durov_cap": {"name": "Durov's Cap 🧢", "price": 40000},
-    "precious_peach": {"name": "Precious Peach 🍑", "price": 26000},
-    "kissed_frog": {"name": "Kissed Frog 🐸", "price": 6000},
+    "precious_peach": {"name": "Precious Peach 🍑", "price": 25000},
+    "kissed_frog": {"name": "Kissed Frog 🐸", "price": 6300},
     "instant_ramen": {"name": "Instant Ramen 🍜", "price": 520},
-    "chill_flame": {"name": "Chill Flame 🔥", "price": 545}
+    "chill_flame": {"name": "Chill Flame 🔥", "price": 535}
 }
 
 # --- БАЗА ДАННЫХ ---
@@ -489,7 +489,7 @@ def main_keyboard():
         keyboard=[
             [KeyboardButton(text="🎁 Пополнить"), KeyboardButton(text="💰 Баланс")],
             [KeyboardButton(text="🎒 Инвентарь"), KeyboardButton(text="🛒 Рынок")],
-            [KeyboardButton(text="📦 Ежедневный кейс"), KeyboardButton(text="📢 Канал")]
+            [KeyboardButton(text="🎁 Кейсы"), KeyboardButton(text="📢 Канал")]
         ],
         resize_keyboard=True
     )
@@ -613,9 +613,23 @@ async def process_star_purchase(call: CallbackQuery):
 async def btn_channel(message: Message):
     await message.answer(f"Подписывайтесь на наш канал: {CHANNEL_URL}")
 
-@dp.message(lambda message: message.text == "📦 Ежедневный кейс")
-async def btn_case(message: Message):
-    user_id = message.from_user.id
+# ====== КЕЙСЫ (НОВОЕ МЕНЮ) ======
+@dp.message(lambda message: message.text == "🎁 Кейсы")
+async def btn_cases_menu(message: Message):
+    update_last_active(message.from_user.id)
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📦 Ежедневный кейс (бесплатно)", callback_data="daily_case")]
+    ])
+    await message.answer(
+        "🎁 **Кейсы**\n\nВыберите кейс, который хотите открыть:",
+        reply_markup=keyboard,
+        parse_mode="Markdown"
+    )
+
+@dp.callback_query(lambda call: call.data == "daily_case")
+async def daily_case_handler(call: CallbackQuery):
+    await call.answer()
+    user_id = call.from_user.id
     update_last_active(user_id)
 
     conn = psycopg2.connect(DATABASE_URL)
@@ -634,7 +648,8 @@ async def btn_case(message: Message):
             total_sec = int(time_left.total_seconds())
             hours, remainder = divmod(total_sec, 3600)
             minutes, _ = divmod(remainder, 60)
-            await message.answer(f"⏳ Вы уже открывали кейс! Следующий можно открыть через {hours} ч. {minutes} мин.")
+            await call.message.answer(f"⏳ Вы уже открывали кейс! Следующий можно открыть через {hours} ч. {minutes} мин.")
+            return
 
     if can_open:
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -642,7 +657,7 @@ async def btn_case(message: Message):
             [InlineKeyboardButton(text="🌟 Подписаться на StarsTakingBot", url="http://t.me/StarsTakingBot?start=oau7ymks5")],
             [InlineKeyboardButton(text="✅ Проверить подписку и открыть", callback_data="open_case")]
         ])
-        await message.answer(
+        await call.message.answer(
             "📦 **Ежедневный кейс!**\n\n"
             "Кейс бесплатный! Чтобы открыть его, выполните 2 шага:\n"
             "1️⃣ Подпишитесь на наш Telegram-канал\n"
@@ -675,6 +690,13 @@ async def process_open_case(call: CallbackQuery):
             await call.message.answer("❌ Вы не подписаны на наш канал! Подпишитесь и попробуйте снова.")
             return
 
+        # Анимация открытия кейса
+        anim_msg = await call.message.answer("🎁 Открываем кейс...")
+        frames = ["🎁", "🔓", "✨", "🎉", "⭐", "🌟"]
+        for i in range(4):
+            await asyncio.sleep(0.4)
+            await anim_msg.edit_text(f"{frames[i % len(frames)]} Открываем кейс...", parse_mode="Markdown")
+
         reward = 1 if random.random() < 0.7 else 2
         new_balance = get_balance(user_id) + reward
         update_balance(user_id, new_balance)
@@ -684,8 +706,8 @@ async def process_open_case(call: CallbackQuery):
             cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
         conn.commit()
         conn.close()
-        await call.message.delete()
-        await call.message.answer(
+
+        await anim_msg.edit_text(
             f"🎉 Вы открыли кейс и получили **{reward} ⭐**!\nБаланс: {new_balance} ⭐",
             parse_mode="Markdown"
         )
