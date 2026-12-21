@@ -668,11 +668,11 @@ async def process_open_case(call: CallbackQuery):
 
 try:
     # Проверяем подписку на основной канал
-     member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
-     if member.status not in ['member', 'administrator', 'creator']:
-     conn.close()
-     await call.message.answer("❌ Вы не подписаны на наш канал! Подпишитесь и попробуйте снова.")
-     return
+    member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
+    if member.status not in ['member', 'administrator', 'creator']:
+        conn.close()
+        await call.message.answer("❌ Вы не подписаны на наш канал! Подпишитесь и попробуйте снова.")
+        return
 
     # ⚠️ Проверить, запустил ли пользователь @StarsTakingBot, через Telegram Bot API невозможно.
     # Поэтому просто верим, что он перешёл по ссылке и нажал Start.
