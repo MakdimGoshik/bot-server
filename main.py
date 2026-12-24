@@ -656,8 +656,8 @@ async def api_battle_bet(req: BattleBetRequest):
     }
 
    if len(battle_state["players"]) >= 2 and battle_state["phase"] == "waiting":
-    battle_state["phase"] = "countdown"
-    battle_state["countdown_end"] = datetime.now().timestamp() + 10.0
+       battle_state["phase"] = "countdown"
+       battle_state["countdown_end"] = datetime.now().timestamp() + 10.0
     
 
 @app.post("/api/battle/cancel")
