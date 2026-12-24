@@ -30,17 +30,17 @@ ITEMS = {
     "bear": {"name": "Мишка 🧸", "price": 15},
     "rocket": {"name": "Ракета 🚀", "price": 50},
     "snoop_dog": {"name": "Snopp Dog 🐶", "price": 710},
-    "hex_pot": {"name": "Hex Pot 🍯", "price": 570},
-    "input_key": {"name": "Input Key 🗝️", "price": 700},
+    "hex_pot": {"name": "Hex Pot 🍯", "price": 550},
+    "input_key": {"name": "Input Key 🗝️", "price": 670},
     "myth_mask": {"name": "Myth Mask 🎭", "price": 1000},
     "toy_bear": {"name": "Toy Bear 🧸", "price": 3500},
-    "swiss_watch": {"name": "Swiss Watch ⌚", "price": 5900},
-    "diamond_ring": {"name": "Diamond Ring 💍", "price": 3900},
+    "swiss_watch": {"name": "Swiss Watch ⌚", "price": 6100},
+    "diamond_ring": {"name": "Diamond Ring 💍", "price": 4100},
     "durov_cap": {"name": "Durov's Cap 🧢", "price": 40000},
     "precious_peach": {"name": "Precious Peach 🍑", "price": 25000},
-    "kissed_frog": {"name": "Kissed Frog 🐸", "price": 6100},
-    "instant_ramen": {"name": "Instant Ramen 🍜", "price": 525},
-    "chill_flame": {"name": "Chill Flame 🔥", "price": 545}
+    "kissed_frog": {"name": "Kissed Frog 🐸", "price": 6300},
+    "instant_ramen": {"name": "Instant Ramen 🍜", "price": 520},
+    "chill_flame": {"name": "Chill Flame 🔥", "price": 535}
 }
 
 # --- БАЗА ДАННЫХ ---
@@ -193,6 +193,14 @@ class StepLuckStepRequest(BaseModel):
 class StepLuckCashoutRequest(BaseModel):
     user_id: int
 
+class BattleBetRequest(BaseModel):
+    user_id: int
+    bet: int
+    name: str = "Игрок"
+
+class BattleCancelRequest(BaseModel):
+    user_id: int
+
 # ====== СЕКТОРА РУЛЕТКИ ======
 SECTORS = (
     [{"mult": 10, "color": "#ef4444", "name": "10x"}] * 1 +
@@ -221,6 +229,119 @@ crash_state = {
 }
 
 step_state = {}
+
+# ====== ONLINE BATTLE STATE ======
+BATTLE_COLORS = [
+    "#3b82f6", "#22c55e", "#ef4444", "#f59e0b", "#a855f7",
+    "#ec4899", "#06b6d4", "#84cc16", "#f97316", "#6366f1"
+]
+
+battle_state = {
+    "phase": "waiting",
+    "players": {},
+    "countdown_end": 0.0,
+    "anim_end": 0.0,
+    "finished_at": 0.0,
+    "winner_id": None,
+    "winner_name": None,
+    "winner_bet": 0,
+    "payout": 0,
+    "multiplier": 1.65,
+    "round_id": 26382,
+    "credited": False
+}
+
+def sync_battle_state():
+    now = datetime.now().timestamp()
+    phase = battle_state["phase"]
+
+    if phase == "countdown" and now >= battle_state["countdown_end"]:
+        players = battle_state["players"]
+        if len(players) >= 2:
+            p_list = list(players.values())
+            weights = [p["bet"] for p in p_list]
+            winner = random.choices(p_list, weights=weights, k=1)[0]
+            total_pot = sum(weights)
+            payout = max(1, int(total_pot * 0.825))
+            mult = round(total_pot / winner["bet"] * 0.825, 2)
+
+            battle_state["winner_id"] = winner["user_id"]
+            battle_state["winner_name"] = winner["name"]
+            battle_state["winner_bet"] = winner["bet"]
+            battle_state["payout"] = payout
+            battle_state["multiplier"] = mult
+            battle_state["phase"] = "animating"
+            battle_state["anim_end"] = now + 5.0
+            battle_state["credited"] = False
+        else:
+            battle_state["phase"] = "waiting"
+
+    elif phase == "animating" and now >= battle_state["anim_end"]:
+        if not battle_state["credited"] and battle_state["winner_id"]:
+            w_id = battle_state["winner_id"]
+            new_bal = get_balance(w_id) + battle_state["payout"]
+            update_balance(w_id, new_bal)
+            battle_state["credited"] = True
+        battle_state["phase"] = "finished"
+        battle_state["finished_at"] = now
+
+    elif phase == "finished" and now >= battle_state["finished_at"] + 5.0:
+        battle_state["phase"] = "waiting"
+        battle_state["players"] = {}
+        battle_state["winner_id"] = None
+        battle_state["winner_name"] = None
+        battle_state["winner_bet"] = 0
+        battle_state["payout"] = 0
+        battle_state["multiplier"] = 1.65
+        battle_state["round_id"] += 1
+        battle_state["credited"] = False
+
+async def battle_background_loop():
+    while True:
+        try:
+            sync_battle_state()
+        except Exception as e:
+            print("Battle loop error:", e)
+        await asyncio.sleep(0.25)
+
+def get_battle_public(user_id=0):
+    sync_battle_state()
+    now = datetime.now().timestamp()
+    players = list(battle_state["players"].values())
+    total_pot = sum(p["bet"] for p in players)
+
+    public_players = []
+    for p in players:
+        pct = round((p["bet"] / total_pot) * 100) if total_pot > 0 else 0
+        public_players.append({
+            "user_id": p["user_id"],
+            "name": p["name"],
+            "bet": p["bet"],
+            "percent": pct,
+            "color": p["color"],
+            "is_me": p["user_id"] == user_id
+        })
+
+    countdown_left = max(0, round(battle_state["countdown_end"] - now, 1)) if battle_state["phase"] == "countdown" else 0
+    anim_left = max(0, round(battle_state["anim_end"] - now, 1)) if battle_state["phase"] == "animating" else 0
+
+    mult = battle_state["multiplier"]
+    if battle_state["phase"] in ("waiting", "countdown") and len(players) >= 2:
+        mult = round(len(players) * 0.825, 2)
+
+    return {
+        "phase": battle_state["phase"],
+        "players": public_players,
+        "total_pot": total_pot,
+        "round_id": battle_state["round_id"],
+        "multiplier": mult,
+        "countdown_left": countdown_left,
+        "anim_left": anim_left,
+        "winner_id": battle_state["winner_id"],
+        "winner_name": battle_state["winner_name"],
+        "payout": battle_state["payout"],
+        "credited": battle_state["credited"]
+    }
 
 @app.get("/api/online")
 async def api_online():
@@ -371,7 +492,6 @@ async def roulette_spin(req: RouletteRequest):
             "won": False
         }
 
-# ====== STEP LUCK: СТАРТ ======
 @app.post("/api/stepluck/start")
 async def stepluck_start(req: StepLuckStartRequest):
     user_id = req.user_id
@@ -402,7 +522,6 @@ async def stepluck_start(req: StepLuckStartRequest):
         "message": "Ставка принята!"
     }
 
-# ====== STEP LUCK: СДЕЛАТЬ ШАГ ======
 @app.post("/api/stepluck/step")
 async def stepluck_step(req: StepLuckStepRequest):
     user_id = req.user_id
@@ -456,7 +575,6 @@ async def stepluck_step(req: StepLuckStepRequest):
             "message": "💥 Споткнулись! Вы потеряли ставку"
         }
 
-# ====== STEP LUCK: ЗАБРАТЬ ======
 @app.post("/api/stepluck/cashout")
 async def stepluck_cashout(req: StepLuckCashoutRequest):
     user_id = req.user_id
@@ -481,6 +599,97 @@ async def stepluck_cashout(req: StepLuckCashoutRequest):
         "final_mult": mult,
         "win_amount": win_amount,
         "message": f"✅ Забрано {win_amount} ⭐ (x{mult})"
+    }
+
+# ====== ONLINE BATTLE API ======
+@app.get("/api/battle/status")
+async def api_battle_status(user_id: int = 0):
+    if user_id:
+        update_last_active(user_id)
+    return get_battle_public(user_id)
+
+@app.post("/api/battle/bet")
+async def api_battle_bet(req: BattleBetRequest):
+    sync_battle_state()
+    user_id = req.user_id
+    update_last_active(user_id)
+    bet = max(1, min(req.bet, 5000))
+
+    if user_id in battle_state["players"]:
+        return {
+            "success": False,
+            "message": "Вы уже в этом раунде! Дождитесь окончания.",
+            "balance": get_balance(user_id),
+            "state": get_battle_public(user_id)
+        }
+
+    if battle_state["phase"] != "waiting":
+        return {
+            "success": False,
+            "message": "Сейчас идёт игра, дождитесь следующего раунда!",
+            "balance": get_balance(user_id),
+            "state": get_battle_public(user_id)
+        }
+
+    balance = get_balance(user_id)
+    if balance < bet:
+        return {
+            "success": False,
+            "message": "Недостаточно звезд!",
+            "balance": balance,
+            "state": get_battle_public(user_id)
+        }
+
+    balance -= bet
+    update_balance(user_id, balance)
+
+    name = (req.name or "Игрок").strip()[:20]
+    color = BATTLE_COLORS[len(battle_state["players"]) % len(BATTLE_COLORS)]
+
+    battle_state["players"][user_id] = {
+        "user_id": user_id,
+        "name": name,
+        "bet": bet,
+        "color": color
+    }
+
+    if len(battle_state["players"]) >= 2:
+        battle_state["phase"] = "countdown"
+        battle_state["countdown_end"] = datetime.now().timestamp() + 10.0
+
+    return {
+        "success": True,
+        "message": "Ставка принята!",
+        "balance": balance,
+        "state": get_battle_public(user_id)
+    }
+
+@app.post("/api/battle/cancel")
+async def api_battle_cancel(req: BattleCancelRequest):
+    sync_battle_state()
+    user_id = req.user_id
+    if battle_state["phase"] != "waiting":
+        return {
+            "success": False,
+            "message": "Нельзя отменить: игра уже началась",
+            "balance": get_balance(user_id),
+            "state": get_battle_public(user_id)
+        }
+    if user_id not in battle_state["players"]:
+        return {
+            "success": False,
+            "message": "Вы не участвуете в этом раунде",
+            "balance": get_balance(user_id),
+            "state": get_battle_public(user_id)
+        }
+    p = battle_state["players"].pop(user_id)
+    bal = get_balance(user_id) + p["bet"]
+    update_balance(user_id, bal)
+    return {
+        "success": True,
+        "message": "Ставка отменена, звёзды возвращены!",
+        "balance": bal,
+        "state": get_battle_public(user_id)
     }
 
 # --- БОТ ---
@@ -613,7 +822,6 @@ async def process_star_purchase(call: CallbackQuery):
 async def btn_channel(message: Message):
     await message.answer(f"Подписывайтесь на наш канал: {CHANNEL_URL}")
 
-# ====== КЕЙСЫ (НОВОЕ МЕНЮ) ======
 @dp.message(lambda message: message.text == "🎁 Кейсы")
 async def btn_cases_menu(message: Message):
     update_last_active(message.from_user.id)
@@ -624,83 +832,6 @@ async def btn_cases_menu(message: Message):
     await message.answer(
         "🎁 **Кейсы**\n\nВыберите кейс, который хотите открыть:",
         reply_markup=keyboard,
-        parse_mode="Markdown"
-    )
-
-@dp.callback_query(lambda call: call.data == "farm_case")
-async def farm_case_handler(call: CallbackQuery):
-    await call.answer()
-    user_id = call.from_user.id
-    update_last_active(user_id)
-
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="✅ Открыть Фарм кейс (1 ⭐)", callback_data="open_farm_case")]
-    ])
-    await call.message.answer(
-        "🚜 **Фарм кейс**\n\n"
-        "Стоимость открытия: **1 ⭐**\n\n"
-        "Что может выпасть:\n"
-        "• 0 ⭐ — 70%\n"
-        "• 2 ⭐ — 20%\n"
-        "• 3 ⭐ — 10%\n\n"
-        "Нажмите кнопку, чтобы открыть!",
-        reply_markup=keyboard,
-        parse_mode="Markdown"
-    )
-
-@dp.callback_query(lambda call: call.data == "open_farm_case")
-async def open_farm_case(call: CallbackQuery):
-    await call.answer()
-    user_id = call.from_user.id
-    update_last_active(user_id)
-
-    balance = get_balance(user_id)
-    if balance < 1:
-        await call.message.answer("❌ Недостаточно звезд! Нужно 1 ⭐.")
-        return
-
-    # Списываем 1⭐
-    balance -= 1
-    update_balance(user_id, balance)
-
-    # Анимация
-    anim_msg = await call.message.answer("🚜 Открываем Фарм кейс...")
-    frames = [
-        "🚜 Открываем Фарм кейс...",
-        "🔓 Открываем Фарм кейс...",
-        "✨ Открываем Фарм кейс...",
-        "🎉 Открываем Фарм кейс...",
-        "⭐ Открываем Фарм кейс...",
-    ]
-    last_text = None
-    for text in frames:
-        if text == last_text:
-            continue
-        try:
-            await anim_msg.edit_text(text)
-            last_text = text
-        except Exception:
-            pass
-        await asyncio.sleep(0.4)
-    # Шансы: 0 — 70%, 2 — 20%, 3 — 10%
-    r = random.random()
-    if r < 0.70:
-        reward = 0
-    elif r < 0.90:
-        reward = 2
-    else:
-        reward = 3
-
-    new_balance = get_balance(user_id) + reward
-    update_balance(user_id, new_balance)
-
-    if reward == 0:
-        result_text = "😔 Пусто! Выпало **0 ⭐**."
-    else:
-        result_text = f"🎉 Вы выиграли **{reward} ⭐**!"
-
-    await anim_msg.edit_text(
-        f"{result_text}\nБаланс: {new_balance} ⭐",
         parse_mode="Markdown"
     )
 
@@ -745,6 +876,65 @@ async def daily_case_handler(call: CallbackQuery):
             parse_mode="Markdown"
         )
 
+@dp.callback_query(lambda call: call.data == "farm_case")
+async def farm_case_handler(call: CallbackQuery):
+    await call.answer()
+    user_id = call.from_user.id
+    update_last_active(user_id)
+
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="✅ Открыть Фарм кейс (1 ⭐)", callback_data="open_farm_case")]
+    ])
+    await call.message.answer(
+        "🚜 **Фарм кейс**\n\n"
+        "Стоимость открытия: **1 ⭐**\n\n"
+        "Что может выпасть:\n"
+        "• 0 ⭐ — 70%\n"
+        "• 2 ⭐ — 20%\n"
+        "• 3 ⭐ — 10%\n\n"
+        "Нажмите кнопку, чтобы открыть!",
+        reply_markup=keyboard,
+        parse_mode="Markdown"
+    )
+
+@dp.callback_query(lambda call: call.data == "open_farm_case")
+async def open_farm_case(call: CallbackQuery):
+    await call.answer()
+    user_id = call.from_user.id
+    update_last_active(user_id)
+
+    balance = get_balance(user_id)
+    if balance < 1:
+        await call.message.answer("❌ Недостаточно звезд! Нужно 1 ⭐.")
+        return
+
+    balance -= 1
+    update_balance(user_id, balance)
+
+    await call.message.answer("🚜 Открываем Фарм кейс...")
+    await asyncio.sleep(1.5)
+
+    r = random.random()
+    if r < 0.70:
+        reward = 0
+    elif r < 0.90:
+        reward = 2
+    else:
+        reward = 3
+
+    new_balance = get_balance(user_id) + reward
+    update_balance(user_id, new_balance)
+
+    if reward == 0:
+        result_text = "😔 Пусто! Выпало **0 ⭐**."
+    else:
+        result_text = f"🎉 Вы выиграли **{reward} ⭐**!"
+
+    await call.message.answer(
+        f"{result_text}\nБаланс: {new_balance} ⭐",
+        parse_mode="Markdown"
+    )
+
 @dp.callback_query(lambda call: call.data == "open_case")
 async def process_open_case(call: CallbackQuery):
     await call.answer()
@@ -768,12 +958,8 @@ async def process_open_case(call: CallbackQuery):
             await call.message.answer("❌ Вы не подписаны на наш канал! Подпишитесь и попробуйте снова.")
             return
 
-        # Анимация открытия кейса
-        anim_msg = await call.message.answer("🎁 Открываем кейс...")
-        frames = ["🎁", "🔓", "✨", "🎉", "⭐", "🌟"]
-        for i in range(4):
-            await asyncio.sleep(0.4)
-            await anim_msg.edit_text(f"{frames[i % len(frames)]} Открываем кейс...", parse_mode="Markdown")
+        await call.message.answer("🎁 Открываем кейс...")
+        await asyncio.sleep(1.5)
 
         reward = 1 if random.random() < 0.7 else 2
         new_balance = get_balance(user_id) + reward
@@ -785,7 +971,7 @@ async def process_open_case(call: CallbackQuery):
         conn.commit()
         conn.close()
 
-        await anim_msg.edit_text(
+        await call.message.answer(
             f"🎉 Вы открыли кейс и получили **{reward} ⭐**!\nБаланс: {new_balance} ⭐",
             parse_mode="Markdown"
         )
@@ -867,6 +1053,7 @@ async def cmd_give(message: Message):
 async def main():
     print("Запускаю бота и веб-сервер...")
     await bot.delete_webhook(drop_pending_updates=True)
+    asyncio.create_task(battle_background_loop())
     config = uvicorn.Config(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), log_level="info")
     server = uvicorn.Server(config)
     await asyncio.gather(dp.start_polling(bot), server.serve())
