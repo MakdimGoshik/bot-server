@@ -626,12 +626,12 @@ async def api_battle_bet(req: BattleBetRequest):
         }
 
     if battle_state["phase"] not in ("waiting", "countdown"):
-    return {
-        "success": False,
-        "message": "Сейчас идёт игра, дождитесь следующего раунда!",
-        "balance": get_balance(user_id),
-        "state": get_battle_public(user_id)
-    }
+        return {
+            "success": False,
+            "message": "Сейчас идёт игра, дождитесь следующего раунда!",
+            "balance": get_balance(user_id),
+            "state": get_battle_public(user_id)
+        }
 
     balance = get_balance(user_id)
     if balance < bet:
