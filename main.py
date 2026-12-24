@@ -625,13 +625,13 @@ async def api_battle_bet(req: BattleBetRequest):
             "state": get_battle_public(user_id)
         }
 
-    if battle_state["phase"] != "waiting":
-        return {
-            "success": False,
-            "message": "Сейчас идёт игра, дождитесь следующего раунда!",
-            "balance": get_balance(user_id),
-            "state": get_battle_public(user_id)
-        }
+    if battle_state["phase"] not in ("waiting", "countdown"):
+    return {
+        "success": False,
+        "message": "Сейчас идёт игра, дождитесь следующего раунда!",
+        "balance": get_balance(user_id),
+        "state": get_battle_public(user_id)
+    }
 
     balance = get_balance(user_id)
     if balance < bet:
@@ -655,16 +655,10 @@ async def api_battle_bet(req: BattleBetRequest):
         "color": color
     }
 
-    if len(battle_state["players"]) >= 2:
-        battle_state["phase"] = "countdown"
-        battle_state["countdown_end"] = datetime.now().timestamp() + 10.0
-
-    return {
-        "success": True,
-        "message": "Ставка принята!",
-        "balance": balance,
-        "state": get_battle_public(user_id)
-    }
+   if len(battle_state["players"]) >= 2 and battle_state["phase"] == "waiting":
+    battle_state["phase"] = "countdown"
+    battle_state["countdown_end"] = datetime.now().timestamp() + 10.0
+    
 
 @app.post("/api/battle/cancel")
 async def api_battle_cancel(req: BattleCancelRequest):
