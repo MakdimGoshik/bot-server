@@ -262,8 +262,8 @@ def sync_battle_state():
             weights = [p["bet"] for p in p_list]
             winner = random.choices(p_list, weights=weights, k=1)[0]
             total_pot = sum(weights)
-            payout = max(1, int(total_pot * 0.825))
-            mult = round(total_pot / winner["bet"] * 0.825, 2)
+            payout = total_pot
+            mult = round(total_pot / winner["bet"] , 2)
 
             battle_state["winner_id"] = winner["user_id"]
             battle_state["winner_name"] = winner["name"]
@@ -325,9 +325,10 @@ def get_battle_public(user_id=0):
     countdown_left = max(0, round(battle_state["countdown_end"] - now, 1)) if battle_state["phase"] == "countdown" else 0
     anim_left = max(0, round(battle_state["anim_end"] - now, 1)) if battle_state["phase"] == "animating" else 0
 
-    mult = battle_state["multiplier"]
-    if battle_state["phase"] in ("waiting", "countdown") and len(players) >= 2:
-        mult = round(len(players) * 0.825, 2)
+   mult = battle_state["multiplier"]
+   if battle_state["phase"] in ("waiting", "countdown") and len(players) >= 2:
+       min_bet = min(p["bet"] for p in players)
+       mult = round(total_pot / min_bet, 2)
 
     return {
         "phase": battle_state["phase"],
