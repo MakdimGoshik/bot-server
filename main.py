@@ -41,7 +41,7 @@ ITEMS = {
     "kissed_frog": {"name": "Kissed Frog 🐸", "price": 6300},
     "instant_ramen": {"name": "Instant Ramen 🍜", "price": 520},
     "chill_flame": {"name": "Chill Flame 🔥", "price": 535},
-    "wing_bear": {"name": "Мишка 🪽", "price": 50}
+    "wing_bear": {"name": "Мишка 🧸🪽", "price": 50}
 }
 
 # --- БАЗА ДАННЫХ ---
