@@ -325,10 +325,10 @@ def get_battle_public(user_id=0):
     countdown_left = max(0, round(battle_state["countdown_end"] - now, 1)) if battle_state["phase"] == "countdown" else 0
     anim_left = max(0, round(battle_state["anim_end"] - now, 1)) if battle_state["phase"] == "animating" else 0
 
-   mult = battle_state["multiplier"]
-   if battle_state["phase"] in ("waiting", "countdown") and len(players) >= 2:
-       min_bet = min(p["bet"] for p in players)
-       mult = round(total_pot / min_bet, 2)
+    mult = battle_state["multiplier"]
+    if battle_state["phase"] in ("waiting", "countdown") and len(players) >= 2:
+        min_bet = min(p["bet"] for p in players)
+        mult = round(total_pot / min_bet, 2)
 
     return {
         "phase": battle_state["phase"],
