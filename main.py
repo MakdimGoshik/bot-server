@@ -272,7 +272,7 @@ def sync_battle_state():
             battle_state["payout"] = payout
             battle_state["multiplier"] = mult
             battle_state["phase"] = "animating"
-            battle_state["anim_end"] = now + 7.0
+            battle_state["anim_end"] = now + 10.0
             battle_state["credited"] = False
         else:
             battle_state["phase"] = "waiting"
