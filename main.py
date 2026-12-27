@@ -260,22 +260,40 @@ def sync_battle_state():
         players = battle_state["players"]
         if len(players) >= 2:
             p_list = list(players.values())
+            total_pot = sum(p["bet"] for p in p_list)
             weights = [p["bet"] for p in p_list]
-            winner = random.choices(p_list, weights=weights, k=1)[0]
-            total_pot = sum(weights)
+
+            # Генерируем случайную финальную точку на арене (в процентах 0..100)
+            # По X — точка определяет зону (по процентам), по Y — просто случайная
+            stop_x = round(random.uniform(5, 95), 2)
+            stop_y = round(random.uniform(5, 95), 2)
+
+            # Определяем, в какой зоне по X оказалась точка
+            acc = 0.0
+            winner = p_list[-1]
+            for p in p_list:
+                pct = (p["bet"] / total_pot) * 100
+                if stop_x <= acc + pct:
+                    winner = p
+                    break
+                acc += pct
+
             payout = total_pot
-            mult = round(total_pot / winner["bet"] , 2)
+            mult = round(total_pot / winner["bet"], 2)
 
             battle_state["winner_id"] = winner["user_id"]
             battle_state["winner_name"] = winner["name"]
             battle_state["winner_bet"] = winner["bet"]
             battle_state["payout"] = payout
             battle_state["multiplier"] = mult
+            battle_state["stop_x"] = stop_x
+            battle_state["stop_y"] = stop_y
             battle_state["phase"] = "animating"
             battle_state["anim_end"] = now + 10.0
             battle_state["credited"] = False
         else:
             battle_state["phase"] = "waiting"
+            battle_state["countdown_end"] = 0.0
 
     elif phase == "animating" and now >= battle_state["anim_end"]:
         if not battle_state["credited"] and battle_state["winner_id"]:
@@ -294,6 +312,8 @@ def sync_battle_state():
         battle_state["winner_bet"] = 0
         battle_state["payout"] = 0
         battle_state["multiplier"] = 1.65
+        battle_state["stop_x"] = 50.0
+        battle_state["stop_y"] = 50.0
         battle_state["round_id"] += 1
         battle_state["credited"] = False
 
@@ -340,6 +360,8 @@ def get_battle_public(user_id=0):
         "countdown_left": countdown_left,
         "anim_left": anim_left,
         "anim_total": 10.0,
+        "stop_x": battle_state["stop_x"],
+        "stop_y": battle_state["stop_y"],
         "winner_id": battle_state["winner_id"],
         "winner_name": battle_state["winner_name"],
         "payout": battle_state["payout"],
