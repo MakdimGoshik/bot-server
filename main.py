@@ -339,6 +339,7 @@ def get_battle_public(user_id=0):
         "multiplier": mult,
         "countdown_left": countdown_left,
         "anim_left": anim_left,
+        "anim_total": 10.0,
         "winner_id": battle_state["winner_id"],
         "winner_name": battle_state["winner_name"],
         "payout": battle_state["payout"],
