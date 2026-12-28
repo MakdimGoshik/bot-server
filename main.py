@@ -260,25 +260,25 @@ def sync_battle_state():
 
     if phase == "countdown" and now >= battle_state["countdown_end"]:
         players = battle_state["players"]
-           if len(players) >= 2:
-               p_list = list(players.values())
-               total_pot = sum(p["bet"] for p in p_list)
-               weights = [p["bet"] for p in p_list]
-        
-               # Победитель будет определён позже — по факту остановки шарика
-               battle_state["winner_id"] = None
-               battle_state["winner_name"] = None
-               battle_state["winner_bet"] = 0
-               battle_state["payout"] = 0
-               battle_state["multiplier"] = 1.65
-               battle_state["stop_x"] = 50.0
-               battle_state["stop_y"] = 50.0
-               battle_state["phase"] = "animating"
-               battle_state["anim_end"] = now + 10.0
-               battle_state["credited"] = False
-           else:
-               battle_state["phase"] = "waiting"
-               battle_state["countdown_end"] = 0.0
+       if len(players) >= 2:
+           p_list = list(players.values())
+           total_pot = sum(p["bet"] for p in p_list)
+           weights = [p["bet"] for p in p_list]
+    
+           # Победитель будет определён позже — по факту остановки шарика
+           battle_state["winner_id"] = None
+           battle_state["winner_name"] = None
+           battle_state["winner_bet"] = 0
+           battle_state["payout"] = 0
+           battle_state["multiplier"] = 1.65
+           battle_state["stop_x"] = 50.0
+           battle_state["stop_y"] = 50.0
+           battle_state["phase"] = "animating"
+           battle_state["anim_end"] = now + 10.0
+           battle_state["credited"] = False
+       else:
+           battle_state["phase"] = "waiting"
+           battle_state["countdown_end"] = 0.0
 
     elif phase == "animating" and now >= battle_state["anim_end"]:
         if not battle_state["credited"] and battle_state["winner_id"]:
