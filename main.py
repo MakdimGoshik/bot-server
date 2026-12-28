@@ -1146,18 +1146,6 @@ async def api_case_farm(req: CaseOpenRequest):
 
    return {"success": True, "reward_type": reward_type, "reward": value if reward_type == "stars" else item_id}
 
-# --- ЗАПУСК ---
-async def main():
-    print("Запускаю бота и веб-сервер...")
-    await bot.delete_webhook(drop_pending_updates=True)
-    asyncio.create_task(battle_background_loop())
-    config = uvicorn.Config(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), log_level="info")
-    server = uvicorn.Server(config)
-    await asyncio.gather(dp.start_polling(bot), server.serve())
-
-if __name__ == "__main__":
-    asyncio.run(main())
-
 @app.post("/api/cases/claim")
 async def api_case_claim(req: CaseOpenRequest):
     user_id = req.user_id
@@ -1180,3 +1168,15 @@ async def api_case_claim(req: CaseOpenRequest):
         item_name = ITEMS.get(item_id, {}).get("name", item_id)
         msg = f"🎁 Вы получили {item_name}!"
         return {"success": True, "reward_type": "item", "reward": item_id, "item_id": item_id, "message": msg, "balance": new_balance}
+
+# --- ЗАПУСК ---
+async def main():
+    print("Запускаю бота и веб-сервер...")
+    await bot.delete_webhook(drop_pending_updates=True)
+    asyncio.create_task(battle_background_loop())
+    config = uvicorn.Config(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), log_level="info")
+    server = uvicorn.Server(config)
+    await asyncio.gather(dp.start_polling(bot), server.serve())
+
+if __name__ == "__main__":
+    asyncio.run(main())
