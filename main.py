@@ -254,6 +254,8 @@ battle_state = {
     "stop_y": 50.0
 }
 
+case_pending = {}
+
 def sync_battle_state():
     now = datetime.now().timestamp()
     phase = battle_state["phase"]
@@ -1117,29 +1119,17 @@ async def api_case_daily(req: CaseOpenRequest):
         return {"success": False, "message": "❌ Ошибка проверки подписки", "balance": get_balance(user_id)}
 
     reward_type, value, item_id = _roll_prize("daily")
+    case_pending[user_id] = {"case": "daily", "reward_type": reward_type, "value": value, "item_id": item_id}
 
-if reward_type == "stars":
-    new_balance = get_balance(user_id) + value
-    update_balance(user_id, new_balance)
-    msg = f"🎉 Вы получили {value} ⭐!"
-    result = {"reward_type": "stars", "reward": value, "item_id": None, "message": msg, "balance": new_balance}
-else:
-    add_item_to_inventory(user_id, item_id)
-    new_balance = get_balance(user_id)
-    item_name = ITEMS.get(item_id, {}).get("name", item_id)
-    msg = f"🎁 Вы получили {item_name}!"
-    result = {"reward_type": "item", "reward": item_id, "item_id": item_id, "message": msg, "balance": new_balance}
+    if row:
+        cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
+    else:
+        cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
+    conn.commit()
+    cursor.close()
+    conn.close()
 
-if row:
-    cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
-else:
-    cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
-conn.commit()
-cursor.close()
-conn.close()
-
-result["success"] = True
-return result
+    return {"success": True, "reward_type": reward_type, "reward": value if reward_type == "stars" else item_id}
 
 @app.post("/api/cases/farm")
 async def api_case_farm(req: CaseOpenRequest):
@@ -1152,21 +1142,9 @@ async def api_case_farm(req: CaseOpenRequest):
     update_balance(user_id, balance - 1)
 
    reward_type, value, item_id = _roll_prize("farm")
+   case_pending[user_id] = {"case": "farm", "reward_type": reward_type, "value": value, "item_id": item_id}
 
-if reward_type == "stars":
-    new_balance = get_balance(user_id) + value
-    update_balance(user_id, new_balance)
-    msg = "😔 Пусто" if value == 0 else f"🎉 Вы выиграли {value} ⭐!"
-    result = {"reward_type": "stars", "reward": value, "item_id": None, "message": msg, "balance": new_balance}
-else:
-    add_item_to_inventory(user_id, item_id)
-    new_balance = get_balance(user_id)
-    item_name = ITEMS.get(item_id, {}).get("name", item_id)
-    msg = f"🎁 Вы получили {item_name}!"
-    result = {"reward_type": "item", "reward": item_id, "item_id": item_id, "message": msg, "balance": new_balance}
-
-result["success"] = True
-return result
+   return {"success": True, "reward_type": reward_type, "reward": value if reward_type == "stars" else item_id}
 
 # --- ЗАПУСК ---
 async def main():
@@ -1179,3 +1157,26 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+
+@app.post("/api/cases/claim")
+async def api_case_claim(req: CaseOpenRequest):
+    user_id = req.user_id
+    pending = case_pending.pop(user_id, None)
+    if not pending:
+        return {"success": False, "message": "Нет активного кейса"}
+
+    reward_type = pending["reward_type"]
+    value = pending["value"]
+    item_id = pending["item_id"]
+
+    if reward_type == "stars":
+        new_balance = get_balance(user_id) + value
+        update_balance(user_id, new_balance)
+        msg = f"🎉 Вы получили {value} ⭐!"
+        return {"success": True, "reward_type": "stars", "reward": value, "message": msg, "balance": new_balance}
+    else:
+        add_item_to_inventory(user_id, item_id)
+        new_balance = get_balance(user_id)
+        item_name = ITEMS.get(item_id, {}).get("name", item_id)
+        msg = f"🎁 Вы получили {item_name}!"
+        return {"success": True, "reward_type": "item", "reward": item_id, "item_id": item_id, "message": msg, "balance": new_balance}
