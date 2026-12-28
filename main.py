@@ -1062,6 +1062,7 @@ async def cmd_give(message: Message):
 class BattleResultRequest(BaseModel):
     user_id: int
     stop_x: float
+    winner_idx: int = -1
 
 @app.post("/api/battle/result")
 async def api_battle_result(req: BattleResultRequest):
@@ -1076,6 +1077,9 @@ async def api_battle_result(req: BattleResultRequest):
     total_pot = sum(p["bet"] for p in players)
     stop_x = max(0.0, min(100.0, req.stop_x))
 
+   if 0 <= req.winner_idx < len(players):
+    winner = players[req.winner_idx]
+else:
     acc = 0.0
     winner = players[-1]
     for p in players:
@@ -1084,7 +1088,7 @@ async def api_battle_result(req: BattleResultRequest):
             winner = p
             break
         acc += pct
-
+   
     battle_state["winner_id"] = winner["user_id"]
     battle_state["winner_name"] = winner["name"]
     battle_state["winner_bet"] = winner["bet"]
