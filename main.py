@@ -250,6 +250,8 @@ battle_state = {
     "multiplier": 1.65,
     "round_id": 26382,
     "credited": False
+    "stop_x": 50.0,
+    "stop_y": 50.0
 }
 
 def sync_battle_state():
