@@ -1063,6 +1063,8 @@ class BattleResultRequest(BaseModel):
     user_id: int
     stop_x: float
     winner_idx: int = -1
+class CaseOpenRequest(BaseModel):
+    user_id: int
 
 @app.post("/api/battle/result")
 async def api_battle_result(req: BattleResultRequest):
