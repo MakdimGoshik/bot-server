@@ -1065,6 +1065,31 @@ class BattleResultRequest(BaseModel):
 class CaseOpenRequest(BaseModel):
     user_id: int
 
+def _case_prize_pool(case_type: str):
+    if case_type == "daily":
+        return [
+            ("stars", 1, None, 0.70),
+            ("stars", 2, None, 0.299),
+            ("item", 1, "diamond", 0.001),
+        ]
+    if case_type == "farm":
+        return [
+            ("stars", 0, None, 0.70),
+            ("stars", 2, None, 0.20),
+            ("stars", 3, None, 0.10),
+        ]
+    return []
+
+def _roll_prize(case_type: str):
+    pool = _case_prize_pool(case_type)
+    r = random.random()
+    acc = 0.0
+    for reward_type, value, item_id, chance in pool:
+        acc += chance
+        if r <= acc:
+            return reward_type, value, item_id
+    return pool[-1][0], pool[-1][1], pool[-1][2]
+
 @app.post("/api/cases/daily")
 async def api_case_daily(req: CaseOpenRequest):
     user_id = req.user_id
@@ -1091,25 +1116,30 @@ async def api_case_daily(req: CaseOpenRequest):
         conn.close()
         return {"success": False, "message": "❌ Ошибка проверки подписки", "balance": get_balance(user_id)}
 
-    reward = 1 if random.random() < 0.7 else 2
-    new_balance = get_balance(user_id) + reward
+    reward_type, value, item_id = _roll_prize("daily")
+
+if reward_type == "stars":
+    new_balance = get_balance(user_id) + value
     update_balance(user_id, new_balance)
+    msg = f"🎉 Вы получили {value} ⭐!"
+    result = {"reward_type": "stars", "reward": value, "item_id": None, "message": msg, "balance": new_balance}
+else:
+    add_item_to_inventory(user_id, item_id)
+    new_balance = get_balance(user_id)
+    item_name = ITEMS.get(item_id, {}).get("name", item_id)
+    msg = f"🎁 Вы получили {item_name}!"
+    result = {"reward_type": "item", "reward": item_id, "item_id": item_id, "message": msg, "balance": new_balance}
 
-    if row:
-        cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
-    else:
-        cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
-    conn.commit()
-    cursor.close()
-    conn.close()
+if row:
+    cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
+else:
+    cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
+conn.commit()
+cursor.close()
+conn.close()
 
-    return {
-        "success": True,
-        "message": f"🎉 Вы получили {reward} ⭐!",
-        "reward": reward,
-        "reward_type": "stars",
-        "balance": new_balance
-    }
+result["success"] = True
+return result
 
 @app.post("/api/cases/farm")
 async def api_case_farm(req: CaseOpenRequest):
@@ -1121,29 +1151,22 @@ async def api_case_farm(req: CaseOpenRequest):
 
     update_balance(user_id, balance - 1)
 
-    r = random.random()
-    if r < 0.70:
-        reward = 0
-    elif r < 0.90:
-        reward = 2
-    else:
-        reward = 3
+   reward_type, value, item_id = _roll_prize("farm")
 
-    new_balance = get_balance(user_id) + reward
+if reward_type == "stars":
+    new_balance = get_balance(user_id) + value
     update_balance(user_id, new_balance)
+    msg = "😔 Пусто" if value == 0 else f"🎉 Вы выиграли {value} ⭐!"
+    result = {"reward_type": "stars", "reward": value, "item_id": None, "message": msg, "balance": new_balance}
+else:
+    add_item_to_inventory(user_id, item_id)
+    new_balance = get_balance(user_id)
+    item_name = ITEMS.get(item_id, {}).get("name", item_id)
+    msg = f"🎁 Вы получили {item_name}!"
+    result = {"reward_type": "item", "reward": item_id, "item_id": item_id, "message": msg, "balance": new_balance}
 
-    if reward == 0:
-        msg = "😔 Пусто! Выпало 0 ⭐"
-    else:
-        msg = f"🎉 Вы выиграли {reward} ⭐!"
-
-    return {
-        "success": True,
-        "message": msg,
-        "reward": reward,
-        "reward_type": "stars",
-        "balance": new_balance
-    }
+result["success"] = True
+return result
 
 # --- ЗАПУСК ---
 async def main():
