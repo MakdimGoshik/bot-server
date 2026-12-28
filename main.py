@@ -709,7 +709,6 @@ def main_keyboard():
         keyboard=[
             [KeyboardButton(text="🎁 Пополнить"), KeyboardButton(text="💰 Баланс")],
             [KeyboardButton(text="🎒 Инвентарь"), KeyboardButton(text="🛒 Рынок")],
-            [KeyboardButton(text="🎁 Кейсы"), KeyboardButton(text="📢 Канал")]
         ],
         resize_keyboard=True
     )
