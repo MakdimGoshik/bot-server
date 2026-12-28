@@ -1079,6 +1079,15 @@ def _case_prize_pool(case_type: str):
             ("stars", 2, None, 0.20),
             ("stars", 3, None, 0.10),
         ]
+    if case_type == "nady":
+        return [
+            ("item", 1, "diamond", 0.07),
+            ("item", 1, "rocket", 0.13),
+            ("stars", 10, None, 0.35),
+            ("item", 1, "rose", 0.25),
+            ("item", 1, "wing_bear", 0.13),
+            ("stars", 4, None, 0.07),
+        ]
     return []
 
 def _roll_prize(case_type: str):
@@ -1167,6 +1176,21 @@ async def api_case_claim(req: CaseOpenRequest):
         item_name = ITEMS.get(item_id, {}).get("name", item_id)
         msg = f"🎁 Вы получили {item_name}!"
         return {"success": True, "reward_type": "item", "reward": item_id, "item_id": item_id, "message": msg, "balance": new_balance}
+
+@app.post("/api/cases/nady")
+async def api_case_nady(req: CaseOpenRequest):
+    user_id = req.user_id
+    update_last_active(user_id)
+    balance = get_balance(user_id)
+    if balance < 29:
+        return {"success": False, "message": "❌ Недостаточно звёзд (нужно 29 ⭐)", "balance": balance}
+
+    update_balance(user_id, balance - 29)
+
+    reward_type, value, item_id = _roll_prize("nady")
+    case_pending[user_id] = {"case": "nady", "reward_type": reward_type, "value": value, "item_id": item_id}
+
+    return {"success": True, "reward_type": reward_type, "reward": value if reward_type == "stars" else item_id}
 
 # --- ЗАПУСК ---
 async def main():
