@@ -1065,45 +1065,6 @@ class BattleResultRequest(BaseModel):
 class CaseOpenRequest(BaseModel):
     user_id: int
 
-@app.post("/api/battle/result")
-async def api_battle_result(req: BattleResultRequest):
-    sync_battle_state()
-    if battle_state["phase"] != "animating":
-        return {"success": False, "message": "Раунд не в фазе анимации"}
-
-    players = list(battle_state["players"].values())
-    if len(players) < 2:
-        return {"success": False, "message": "Мало игроков"}
-
-    total_pot = sum(p["bet"] for p in players)
-    stop_x = max(0.0, min(100.0, req.stop_x))
-
-   if 0 <= req.winner_idx < len(players):
-    winner = players[req.winner_idx]
-else:
-    acc = 0.0
-    winner = players[-1]
-    for p in players:
-        pct = (p["bet"] / total_pot) * 100
-        if stop_x <= acc + pct:
-            winner = p
-            break
-        acc += pct
-   
-    battle_state["winner_id"] = winner["user_id"]
-    battle_state["winner_name"] = winner["name"]
-    battle_state["winner_bet"] = winner["bet"]
-    battle_state["payout"] = total_pot
-    battle_state["multiplier"] = round(total_pot / winner["bet"], 2)
-    battle_state["stop_x"] = stop_x
-    return {
-        "success": True,
-        "winner_id": winner["user_id"],
-        "winner_name": winner["name"]
-    }
-class CaseOpenRequest(BaseModel):
-    user_id: int
-
 @app.post("/api/cases/daily")
 async def api_case_daily(req: CaseOpenRequest):
     user_id = req.user_id
