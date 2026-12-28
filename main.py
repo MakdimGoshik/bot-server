@@ -1100,6 +1100,88 @@ else:
         "winner_id": winner["user_id"],
         "winner_name": winner["name"]
     }
+class CaseOpenRequest(BaseModel):
+    user_id: int
+
+@app.post("/api/cases/daily")
+async def api_case_daily(req: CaseOpenRequest):
+    user_id = req.user_id
+    update_last_active(user_id)
+
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
+    row = cursor.fetchone()
+    now = datetime.now()
+    if row and row[0] and now - row[0] < timedelta(hours=48):
+        conn.close()
+        left = timedelta(hours=48) - (now - row[0])
+        h, r = divmod(int(left.total_seconds()), 3600)
+        m, _ = divmod(r, 60)
+        return {"success": False, "message": f"⏳ Следующий через {h} ч. {m} мин.", "balance": get_balance(user_id)}
+
+    try:
+        member = await bot.get_chat_member(chat_id=CHANNEL_ID, user_id=user_id)
+        if member.status not in ['member', 'administrator', 'creator']:
+            conn.close()
+            return {"success": False, "message": "❌ Вы не подписаны на канал!", "balance": get_balance(user_id)}
+    except Exception:
+        conn.close()
+        return {"success": False, "message": "❌ Ошибка проверки подписки", "balance": get_balance(user_id)}
+
+    reward = 1 if random.random() < 0.7 else 2
+    new_balance = get_balance(user_id) + reward
+    update_balance(user_id, new_balance)
+
+    if row:
+        cursor.execute('UPDATE cases SET last_open = %s WHERE user_id = %s', (now, user_id))
+    else:
+        cursor.execute('INSERT INTO cases (user_id, last_open) VALUES (%s, %s)', (user_id, now))
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+    return {
+        "success": True,
+        "message": f"🎉 Вы получили {reward} ⭐!",
+        "reward": reward,
+        "reward_type": "stars",
+        "balance": new_balance
+    }
+
+@app.post("/api/cases/farm")
+async def api_case_farm(req: CaseOpenRequest):
+    user_id = req.user_id
+    update_last_active(user_id)
+    balance = get_balance(user_id)
+    if balance < 1:
+        return {"success": False, "message": "❌ Недостаточно звёзд (нужно 1 ⭐)", "balance": balance}
+
+    update_balance(user_id, balance - 1)
+
+    r = random.random()
+    if r < 0.70:
+        reward = 0
+    elif r < 0.90:
+        reward = 2
+    else:
+        reward = 3
+
+    new_balance = get_balance(user_id) + reward
+    update_balance(user_id, new_balance)
+
+    if reward == 0:
+        msg = "😔 Пусто! Выпало 0 ⭐"
+    else:
+        msg = f"🎉 Вы выиграли {reward} ⭐!"
+
+    return {
+        "success": True,
+        "message": msg,
+        "reward": reward,
+        "reward_type": "stars",
+        "balance": new_balance
+    }
 
 # --- ЗАПУСК ---
 async def main():
