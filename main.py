@@ -265,37 +265,20 @@ def sync_battle_state():
             total_pot = sum(p["bet"] for p in p_list)
             weights = [p["bet"] for p in p_list]
 
-            # Генерируем случайную финальную точку на арене (в процентах 0..100)
-            # По X — точка определяет зону (по процентам), по Y — просто случайная
-            stop_x = round(random.uniform(5, 95), 2)
-            stop_y = round(random.uniform(5, 95), 2)
-
-            # Определяем, в какой зоне по X оказалась точка
-            acc = 0.0
-            winner = p_list[-1]
-            for p in p_list:
-                pct = (p["bet"] / total_pot) * 100
-                if stop_x <= acc + pct:
-                    winner = p
-                    break
-                acc += pct
-
-            payout = total_pot
-            mult = round(total_pot / winner["bet"], 2)
-
-            battle_state["winner_id"] = winner["user_id"]
-            battle_state["winner_name"] = winner["name"]
-            battle_state["winner_bet"] = winner["bet"]
-            battle_state["payout"] = payout
-            battle_state["multiplier"] = mult
-            battle_state["stop_x"] = stop_x
-            battle_state["stop_y"] = stop_y
-            battle_state["phase"] = "animating"
-            battle_state["anim_end"] = now + 10.0
-            battle_state["credited"] = False
-        else:
-            battle_state["phase"] = "waiting"
-            battle_state["countdown_end"] = 0.0
+          # Победитель будет определён позже — по факту остановки шарика
+         battle_state["winner_id"] = None
+         battle_state["winner_name"] = None
+         battle_state["winner_bet"] = 0
+         battle_state["payout"] = 0
+         battle_state["multiplier"] = 1.65
+         battle_state["stop_x"] = 50.0
+         battle_state["stop_y"] = 50.0
+         battle_state["phase"] = "animating"
+         battle_state["anim_end"] = now + 10.0
+         battle_state["credited"] = False
+     else:
+         battle_state["phase"] = "waiting"
+         battle_state["countdown_end"] = 0.0
 
     elif phase == "animating" and now >= battle_state["anim_end"]:
         if not battle_state["credited"] and battle_state["winner_id"]:
@@ -1075,6 +1058,44 @@ async def cmd_give(message: Message):
     new_balance = current_balance + amount
     update_balance(target_id, new_balance)
     await message.answer(f"✅ Выдано {amount} ⭐ пользователю {target_id}.\nНовый баланс: {new_balance} ⭐")
+
+class BattleResultRequest(BaseModel):
+    user_id: int
+    stop_x: float
+
+@app.post("/api/battle/result")
+async def api_battle_result(req: BattleResultRequest):
+    sync_battle_state()
+    if battle_state["phase"] != "animating":
+        return {"success": False, "message": "Раунд не в фазе анимации"}
+
+    players = list(battle_state["players"].values())
+    if len(players) < 2:
+        return {"success": False, "message": "Мало игроков"}
+
+    total_pot = sum(p["bet"] for p in players)
+    stop_x = max(0.0, min(100.0, req.stop_x))
+
+    acc = 0.0
+    winner = players[-1]
+    for p in players:
+        pct = (p["bet"] / total_pot) * 100
+        if stop_x <= acc + pct:
+            winner = p
+            break
+        acc += pct
+
+    battle_state["winner_id"] = winner["user_id"]
+    battle_state["winner_name"] = winner["name"]
+    battle_state["winner_bet"] = winner["bet"]
+    battle_state["payout"] = total_pot
+    battle_state["multiplier"] = round(total_pot / winner["bet"], 2)
+    battle_state["stop_x"] = stop_x
+    return {
+        "success": True,
+        "winner_id": winner["user_id"],
+        "winner_name": winner["name"]
+    }
 
 # --- ЗАПУСК ---
 async def main():
