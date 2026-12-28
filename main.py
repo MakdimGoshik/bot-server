@@ -249,7 +249,7 @@ battle_state = {
     "payout": 0,
     "multiplier": 1.65,
     "round_id": 26382,
-    "credited": False
+    "credited": False,
     "stop_x": 50.0,
     "stop_y": 50.0
 }
