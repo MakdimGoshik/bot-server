@@ -1141,10 +1141,10 @@ async def api_case_farm(req: CaseOpenRequest):
 
     update_balance(user_id, balance - 1)
 
-reward_type, value, item_id = _roll_prize("farm")
-case_pending[user_id] = {"case": "farm", "reward_type": reward_type, "value": value, "item_id": item_id}
-
-return {"success": True, "reward_type": reward_type, "reward": value if reward_type == "stars" else item_id}
+    reward_type, value, item_id = _roll_prize("farm")
+    case_pending[user_id] = {"case": "farm", "reward_type": reward_type, "value": value, "item_id": item_id}
+    
+    return {"success": True, "reward_type": reward_type, "reward": value if reward_type == "stars" else item_id}
 
 @app.post("/api/cases/claim")
 async def api_case_claim(req: CaseOpenRequest):
