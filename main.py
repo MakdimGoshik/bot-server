@@ -691,24 +691,6 @@ async def api_battle_bet(req: BattleBetRequest):
         "state": get_battle_public(user_id)
     }
 
-    balance -= bet
-    update_balance(user_id, balance)
-
-    name = (req.name or "Игрок").strip()[:20]
-    color = BATTLE_COLORS[len(battle_state["players"]) % len(BATTLE_COLORS)]
-
-    battle_state["players"][user_id] = {
-        "user_id": user_id,
-        "name": name,
-        "bet": bet,
-        "color": color
-    }
-
-    if len(battle_state["players"]) >= 2 and battle_state["phase"] == "waiting":
-       battle_state["phase"] = "countdown"
-       battle_state["countdown_end"] = datetime.now().timestamp() + 10.0
-    
-
 @app.post("/api/battle/cancel")
 async def api_battle_cancel(req: BattleCancelRequest):
     sync_battle_state()
