@@ -1224,10 +1224,10 @@ async def api_battle_result(req: BattleResultRequest):
     battle_state["multiplier"] = round(total_pot / winner["bet"], 2)
     battle_state["stop_x"] = stop_x
 if not battle_state["credited"]:
-        new_bal = get_balance(winner["user_id"]) + total_pot
-        update_balance(winner["user_id"], new_bal)
-        battle_state["credited"] = True
-    return {"success": True, "winner_id": winner["user_id"], "winner_name": winner["name"]}
+     new_bal = get_balance(winner["user_id"]) + total_pot
+     update_balance(winner["user_id"], new_bal)
+     battle_state["credited"] = True
+return {"success": True, "winner_id": winner["user_id"], "winner_name": winner["name"]}
 
 # --- ЗАПУСК ---
 async def main():
