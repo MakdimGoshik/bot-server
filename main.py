@@ -41,7 +41,7 @@ ITEMS = {
     "kissed_frog": {"name": "Kissed Frog 🐸", "price": 6300},
     "instant_ramen": {"name": "Instant Ramen 🍜", "price": 520},
     "chill_flame": {"name": "Chill Flame 🔥", "price": 535},
-    "wing_bear": {"name": "Мишка 🧸🪽", "price": 50}
+    "champagne": {"name": "Шампанское 🍾", "price": 50}
 }
 
 # --- БАЗА ДАННЫХ ---
@@ -1085,7 +1085,7 @@ def _case_prize_pool(case_type: str):
             ("item", 1, "rocket", 0.13),
             ("stars", 10, None, 0.35),
             ("item", 1, "rose", 0.25),
-            ("item", 1, "wing_bear", 0.13),
+            ("item", 1, "champagne", 0.13),
             ("stars", 4, None, 0.07),
         ]
     return []
