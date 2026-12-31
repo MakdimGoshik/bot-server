@@ -1081,12 +1081,12 @@ def _case_prize_pool(case_type: str):
         ]
     if case_type == "nady":
         return [
-            ("item", 1, "diamond", 0.07),
-            ("item", 1, "rocket", 0.13),
-            ("stars", 10, None, 0.35),
-            ("item", 1, "rose", 0.25),
-            ("item", 1, "champagne", 0.13),
-            ("stars", 4, None, 0.07),
+            ("item", 1, "diamond", 0.05),
+            ("item", 1, "rocket", 0.10),
+            ("stars", 10, None, 0.40),
+            ("item", 1, "rose", 0.27),
+            ("item", 1, "champagne", 0.10),
+            ("stars", 4, None, 0.08),
         ]
     return []
 
