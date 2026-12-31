@@ -1220,6 +1220,44 @@ async def api_battle_result(req: BattleResultRequest):
 
     return {"success": True, "winner_id": winner["user_id"], "winner_name": winner["name"]}
 
+@app.get("/api/inventory/{user_id}")
+async def api_get_inventory(user_id: int):
+    update_last_active(user_id)
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT item_id, quantity FROM inventory WHERE user_id = %s', (user_id,))
+    rows = cursor.fetchall()
+    cursor.close()
+    conn.close()
+
+    items = []
+    for item_id, qty in rows:
+        if item_id in ITEMS:
+            info = ITEMS[item_id]
+            items.append({
+                "item_id": item_id,
+                "name": info["name"],
+                "price": info["price"],
+                "sell_price": int(info["price"] * 0.8),
+                "quantity": qty
+            })
+    return {"items": items}
+
+class SellRequest(BaseModel):
+    user_id: int
+    item_id: str
+
+@app.post("/api/sell")
+async def api_sell(req: SellRequest):
+    user_id = req.user_id
+    item_id = req.item_id
+    if item_id not in ITEMS:
+        return {"success": False, "message": "Нет такого предмета"}
+    success, new_balance, sell_price = sell_item(user_id, item_id, ITEMS[item_id]["price"])
+    if success:
+        return {"success": True, "message": f"✅ Вы продали {ITEMS[item_id]['name']} и получили {sell_price} ⭐", "balance": new_balance}
+    return {"success": False, "message": "❌ У вас нет такого предмета!"}
+
 # --- ЗАПУСК ---
 async def main():
     print("Запускаю бота и веб-сервер...")
