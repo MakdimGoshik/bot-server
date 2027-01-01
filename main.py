@@ -1204,6 +1204,21 @@ async def api_case_nady(req: CaseOpenRequest):
 
     return {"success": True, "reward_type": reward_type, "reward": value if reward_type == "stars" else item_id}
 
+@app.post("/api/cases/hype")
+async def api_case_hype(req: CaseOpenRequest):
+    user_id = req.user_id
+    update_last_active(user_id)
+    balance = get_balance(user_id)
+    if balance < 49:
+        return {"success": False, "message": "❌ Недостаточно звёзд (нужно 49 ⭐)", "balance": balance}
+
+    update_balance(user_id, balance - 49)
+
+    reward_type, value, item_id = _roll_prize("hype")
+    case_pending[user_id] = {"case": "hype", "reward_type": reward_type, "value": value, "item_id": item_id}
+
+    return {"success": True, "reward_type": reward_type, "reward": value if reward_type == "stars" else item_id}
+
 @app.post("/api/battle/result")
 async def api_battle_result(req: BattleResultRequest):
     sync_battle_state()
