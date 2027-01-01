@@ -1089,16 +1089,16 @@ def _case_prize_pool(case_type: str):
             ("stars", 4, None, 0.08),
         ]
     if case_type == "hype":
-    return [
-        ("item", 1, "rocket", 0.20),
-        ("item", 1, "champagne", 0.20),
-        ("stars", 9, None, 0.10),
-        ("stars", 29, None, 0.10),
-        ("item", 1, "diamond", 0.0999),
-        ("item", 1, "instant_ramen", 0.0001),
-        ("item", 1, "rose", 0.15),
-        ("item", 1, "bear", 0.10),
-        ("stars", 48, None, 0.05),
+        return [
+            ("item", 1, "rocket", 0.20),
+            ("item", 1, "champagne", 0.20),
+            ("stars", 9, None, 0.10),
+            ("stars", 29, None, 0.10),
+            ("item", 1, "diamond", 0.0999),
+            ("item", 1, "instant_ramen", 0.0001),
+            ("item", 1, "rose", 0.15),
+            ("item", 1, "bear", 0.10),
+            ("stars", 48, None, 0.05),
     ]
     return []
 
