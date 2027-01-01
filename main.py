@@ -708,7 +708,7 @@ def main_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="🎁 Пополнить"), KeyboardButton(text="💰 Баланс")],
-            [KeyboardButton(text="🎒 Инвентарь"), KeyboardButton(text="🛒 Рынок")],
+            [KeyboardButton(text="🛒 Рынок")],
         ],
         resize_keyboard=True
     )
