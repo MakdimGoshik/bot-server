@@ -1291,6 +1291,28 @@ async def api_withdraw(req: WithdrawRequest):
         return {"success": True, "message": f"✅ Заявка на вывод {item_name} создана! Админ свяжется с вами."}
     return {"success": False, "message": "❌ У вас нет такого предмета!"}
 
+class TopupRequest(BaseModel):
+    user_id: int
+    amount: int
+
+@app.post("/api/topup")
+async def api_topup(req: TopupRequest):
+    amount = req.amount
+    if amount not in (10, 50, 100):
+        return {"success": False, "message": "Неверная сумма"}
+    try:
+        link = await bot.create_invoice_link(
+            title="Пополнение баланса",
+            description=f"Покупка {amount} звёзд",
+            payload=f"topup_{amount}",
+            provider_token="",
+            currency="XTR",
+            prices=[LabeledPrice(label="Звёзды", amount=amount)]
+        )
+        return {"success": True, "invoice_url": link}
+    except Exception as e:
+        return {"success": False, "message": str(e)}
+
 # --- ЗАПУСК ---
 async def main():
     print("Запускаю бота и веб-сервер...")
