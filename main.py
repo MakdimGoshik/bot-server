@@ -1258,6 +1258,39 @@ async def api_sell(req: SellRequest):
         return {"success": True, "message": f"✅ Вы продали {ITEMS[item_id]['name']} и получили {sell_price} ⭐", "balance": new_balance}
     return {"success": False, "message": "❌ У вас нет такого предмета!"}
 
+class WithdrawRequest(BaseModel):
+    user_id: int
+    item_id: str
+
+@app.post("/api/withdraw")
+async def api_withdraw(req: WithdrawRequest):
+    user_id = req.user_id
+    item_id = req.item_id
+    if item_id not in ITEMS:
+        return {"success": False, "message": "Нет такого предмета"}
+
+    conn = psycopg2.connect(DATABASE_URL)
+    cursor = conn.cursor()
+    cursor.execute('SELECT COALESCE(total_deposited, 0) FROM users WHERE user_id = %s', (user_id,))
+    row = cursor.fetchone()
+    cursor.close()
+    conn.close()
+
+    if not row or row[0] < 10:
+        return {"success": False, "message": "❌ Пополните баланс минимум на 10 ⭐, чтобы выводить подарки!"}
+
+    if remove_item_from_inventory(user_id, item_id):
+        item_name = ITEMS[item_id]["name"]
+        try:
+            await bot.send_message(
+                ADMIN_ID,
+                f"🔔 Новая заявка на вывод!\n\nПользователь: {user_id}\nПредмет: {item_name}"
+            )
+        except Exception as e:
+            print(f"Ошибка отправки админу: {e}")
+        return {"success": True, "message": f"✅ Заявка на вывод {item_name} создана! Админ свяжется с вами."}
+    return {"success": False, "message": "❌ У вас нет такого предмета!"}
+
 # --- ЗАПУСК ---
 async def main():
     print("Запускаю бота и веб-сервер...")
