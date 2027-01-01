@@ -707,7 +707,7 @@ async def api_battle_cancel(req: BattleCancelRequest):
 def main_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="🎁 Пополнить"), KeyboardButton(text="💰 Баланс")],
+            [KeyboardButton(text="💰 Баланс")],
             [KeyboardButton(text="🛒 Рынок"), KeyboardButton(text="📢 Канал")],
         ],
         resize_keyboard=True
