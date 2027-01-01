@@ -1313,6 +1313,33 @@ async def api_topup(req: TopupRequest):
     except Exception as e:
         return {"success": False, "message": str(e)}
 
+@app.get("/api/market")
+async def api_market():
+    items = []
+    for item_id, info in ITEMS.items():
+        items.append({
+            "item_id": item_id,
+            "name": info["name"],
+            "price": info["price"]
+        })
+    return {"items": items}
+
+class BuyRequest(BaseModel):
+    user_id: int
+    item_id: str
+
+@app.post("/api/market/buy")
+async def api_market_buy(req: BuyRequest):
+    user_id = req.user_id
+    item_id = req.item_id
+    if item_id not in ITEMS:
+        return {"success": False, "message": "Нет такого предмета"}
+    success, new_balance = buy_item(user_id, item_id, ITEMS[item_id]["price"])
+    if success:
+        return {"success": True, "message": f"✅ Вы купили {ITEMS[item_id]['name']} за {ITEMS[item_id]['price']} ⭐!", "balance": new_balance}
+    return {"success": False, "message": f"❌ Недостаточно звёзд (нужно {ITEMS[item_id]['price']} ⭐)", "balance": new_balance}
+
+
 # --- ЗАПУСК ---
 async def main():
     print("Запускаю бота и веб-сервер...")
