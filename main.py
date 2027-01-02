@@ -411,7 +411,9 @@ async def api_get_items():
 
 @app.post("/api/upgrade")
 async def api_upgrade(req: UpgradeRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     chance = max(1, min(req.chance, 70))
     bet = max(2, min(req.bet, 5000))
@@ -658,7 +660,9 @@ async def api_battle_status(user_id: int = 0):
 @app.post("/api/battle/bet")
 async def api_battle_bet(req: BattleBetRequest):
     sync_battle_state()
-    user_id = req.user_id
+    user_id = resolve_user(req)
+   if user_id is None:
+       return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     bet = max(1, min(req.bet, 5000))
 
@@ -714,7 +718,9 @@ async def api_battle_bet(req: BattleBetRequest):
 @app.post("/api/battle/cancel")
 async def api_battle_cancel(req: BattleCancelRequest):
     sync_battle_state()
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     if battle_state["phase"] != "waiting":
         return {
             "success": False,
@@ -1149,7 +1155,9 @@ def _roll_prize(case_type: str):
 
 @app.post("/api/cases/daily")
 async def api_case_daily(req: CaseOpenRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
 
     conn = psycopg2.connect(DATABASE_URL)
@@ -1188,7 +1196,9 @@ async def api_case_daily(req: CaseOpenRequest):
 
 @app.post("/api/cases/farm")
 async def api_case_farm(req: CaseOpenRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     balance = get_balance(user_id)
     if balance < 1:
@@ -1203,7 +1213,9 @@ async def api_case_farm(req: CaseOpenRequest):
 
 @app.post("/api/cases/claim")
 async def api_case_claim(req: CaseOpenRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     pending = case_pending.pop(user_id, None)
     if not pending:
         return {"success": False, "message": "Нет активного кейса"}
@@ -1226,7 +1238,9 @@ async def api_case_claim(req: CaseOpenRequest):
 
 @app.post("/api/cases/nady")
 async def api_case_nady(req: CaseOpenRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     balance = get_balance(user_id)
     if balance < 29:
@@ -1241,7 +1255,9 @@ async def api_case_nady(req: CaseOpenRequest):
 
 @app.post("/api/cases/hype")
 async def api_case_hype(req: CaseOpenRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     balance = get_balance(user_id)
     if balance < 49:
@@ -1256,7 +1272,14 @@ async def api_case_hype(req: CaseOpenRequest):
 
 @app.post("/api/battle/result")
 async def api_battle_result(req: BattleResultRequest):
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     sync_battle_state()
+    if battle_state["phase"] != "animating":
+        return {"success": False, "message": "Не время определять победителя"}
+    if battle_state["winner_id"] is not None:
+        return {"success": False, "message": "Победитель уже определён"}
 
     players = list(battle_state["players"].values())
     if len(players) < 2:
@@ -1264,22 +1287,23 @@ async def api_battle_result(req: BattleResultRequest):
 
     total_pot = sum(p["bet"] for p in players)
 
-    if 0 <= req.winner_idx < len(players):
-        winner = players[req.winner_idx]
-    else:
-        winner = players[-1]
+    # Победитель — случайно, пропорционально ставке
+    r = random.uniform(0, total_pot)
+    acc = 0
+    winner = players[-1]
+    for p in players:
+        acc += p["bet"]
+        if r <= acc:
+            winner = p
+            break
 
     battle_state["winner_id"] = winner["user_id"]
     battle_state["winner_name"] = winner["name"]
     battle_state["winner_bet"] = winner["bet"]
     battle_state["payout"] = total_pot
-    battle_state["multiplier"] = round(total_pot / winner["bet"], 2)
+    battle_state["multiplier"] = round(total_pot / winner["bet"], 2) if winner["bet"] > 0 else 1.0
 
-    if not battle_state["credited"]:
-        new_bal = get_balance(winner["user_id"]) + total_pot
-        update_balance(winner["user_id"], new_bal)
-        battle_state["credited"] = True
-
+    # Начисление произойдёт в sync_battle_state по таймеру (не здесь!)
     return {"success": True, "winner_id": winner["user_id"], "winner_name": winner["name"]}
 
 @app.get("/api/inventory")
