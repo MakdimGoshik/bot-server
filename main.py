@@ -1,16 +1,16 @@
 import asyncio
 import random
 import os
-import uvicorn
-import psycopg2
-from datetime import datetime, timedelta
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 import json
 import hmac
 import hashlib
+import uvicorn
+import psycopg2
+from datetime import datetime, timedelta
 from urllib.parse import parse_qsl
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart, Command
@@ -19,7 +19,7 @@ from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboard
 # ====== НАСТРОЙКИ ======
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 if not BOT_TOKEN:
-   raise RuntimeError("BOT_TOKEN не задан в переменных окружения")
+    raise RuntimeError("BOT_TOKEN не задан в переменных окружения")
 CHANNEL_ID = -1004410903830
 CHANNEL_URL = "https://t.me/Makdim_shop_bot_kanal"
 ADMIN_ID = 5769567291
@@ -56,6 +56,7 @@ def resolve_user(req: AuthedRequest):
     if not auth:
         return None
     return auth["user"]["id"]
+
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL не задан в переменных окружения")
@@ -234,6 +235,24 @@ class BattleBetRequest(AuthedRequest):
 class BattleCancelRequest(AuthedRequest):
     pass
 
+class BattleResultRequest(AuthedRequest):
+    stop_x: float = 50.0
+
+class CaseOpenRequest(AuthedRequest):
+    pass
+
+class SellRequest(AuthedRequest):
+    item_id: str
+
+class WithdrawRequest(AuthedRequest):
+    item_id: str
+
+class TopupRequest(AuthedRequest):
+    amount: int
+
+class BuyRequest(AuthedRequest):
+    item_id: str
+
 # ====== СЕКТОРА РУЛЕТКИ ======
 SECTORS = (
     [{"mult": 10, "color": "#ef4444", "name": "10x"}] * 1 +
@@ -295,10 +314,6 @@ def sync_battle_state():
     if phase == "countdown" and now >= battle_state["countdown_end"]:
         players = battle_state["players"]
         if len(players) >= 2:
-            p_list = list(players.values())
-            total_pot = sum(p["bet"] for p in p_list)
-            weights = [p["bet"] for p in p_list]
-
             battle_state["winner_id"] = None
             battle_state["winner_name"] = None
             battle_state["winner_bet"] = 0
@@ -313,32 +328,31 @@ def sync_battle_state():
             battle_state["phase"] = "waiting"
             battle_state["countdown_end"] = 0.0
 
-  elif phase == "animating" and now >= battle_state["anim_end"]:
-    if battle_state["winner_id"] is None:
-        # Фронт не прислал результат — выбираем победителя сами
-        players = list(battle_state["players"].values())
-        if len(players) >= 2:
-            total_pot = sum(p["bet"] for p in players)
-            r = random.uniform(0, total_pot)
-            acc = 0
-            winner = players[-1]
-            for p in players:
-                acc += p["bet"]
-                if r <= acc:
-                    winner = p
-                    break
-            battle_state["winner_id"] = winner["user_id"]
-            battle_state["winner_name"] = winner["name"]
-            battle_state["winner_bet"] = winner["bet"]
-            battle_state["payout"] = total_pot
-            battle_state["multiplier"] = round(total_pot / winner["bet"], 2) if winner["bet"] > 0 else 1.0
-    if not battle_state["credited"] and battle_state["winner_id"]:
-        w_id = battle_state["winner_id"]
-        new_bal = get_balance(w_id) + battle_state["payout"]
-        update_balance(w_id, new_bal)
-        battle_state["credited"] = True
-    battle_state["phase"] = "finished"
-    battle_state["finished_at"] = now
+    elif phase == "animating" and now >= battle_state["anim_end"]:
+        if battle_state["winner_id"] is None:
+            players = list(battle_state["players"].values())
+            if len(players) >= 2:
+                total_pot = sum(p["bet"] for p in players)
+                r = random.uniform(0, total_pot)
+                acc = 0
+                winner = players[-1]
+                for p in players:
+                    acc += p["bet"]
+                    if r <= acc:
+                        winner = p
+                        break
+                battle_state["winner_id"] = winner["user_id"]
+                battle_state["winner_name"] = winner["name"]
+                battle_state["winner_bet"] = winner["bet"]
+                battle_state["payout"] = total_pot
+                battle_state["multiplier"] = round(total_pot / winner["bet"], 2) if winner["bet"] > 0 else 1.0
+        if not battle_state["credited"] and battle_state["winner_id"]:
+            w_id = battle_state["winner_id"]
+            new_bal = get_balance(w_id) + battle_state["payout"]
+            update_balance(w_id, new_bal)
+            battle_state["credited"] = True
+        battle_state["phase"] = "finished"
+        battle_state["finished_at"] = now
 
     elif phase == "finished" and now >= battle_state["finished_at"] + 5.0:
         battle_state["phase"] = "waiting"
@@ -385,7 +399,7 @@ def get_battle_public(user_id=0):
     mult = battle_state["multiplier"]
     if battle_state["phase"] in ("waiting", "countdown") and len(players) >= 2:
         min_bet = min(p["bet"] for p in players)
-        mult = round(total_pot / min_bet, 2)
+        mult = round(total_pot / min_bet, 2) if min_bet > 0 else 1.65
 
     return {
         "phase": battle_state["phase"],
@@ -682,7 +696,9 @@ async def stepluck_cashout(req: StepLuckCashoutRequest):
 
 # ====== ONLINE BATTLE API ======
 @app.get("/api/battle/status")
-async def api_battle_status(user_id: int = 0):
+async def api_battle_status(init_data: str = ""):
+    auth = validate_init_data(init_data)
+    user_id = auth["user"]["id"] if auth else 0
     if user_id:
         update_last_active(user_id)
     return get_battle_public(user_id)
@@ -927,6 +943,7 @@ async def daily_case_handler(call: CallbackQuery):
     cursor = conn.cursor()
     cursor.execute('SELECT last_open FROM cases WHERE user_id = %s', (user_id,))
     row = cursor.fetchone()
+    cursor.close()
     conn.close()
 
     now = datetime.now()
@@ -1131,12 +1148,6 @@ async def cmd_give(message: Message):
     update_balance(target_id, new_balance)
     await message.answer(f"✅ Выдано {amount} ⭐ пользователю {target_id}.\nНовый баланс: {new_balance} ⭐")
 
-class BattleResultRequest(AuthedRequest):
-    stop_x: float = 50.0
-
-class CaseOpenRequest(AuthedRequest):
-    pass
-
 def _case_prize_pool(case_type: str):
     if case_type == "daily":
         return [
@@ -1170,7 +1181,7 @@ def _case_prize_pool(case_type: str):
             ("item", 1, "rose", 0.15),
             ("item", 1, "bear", 0.10),
             ("stars", 48, None, 0.05),
-    ]
+        ]
     return []
 
 def _roll_prize(case_type: str):
@@ -1238,7 +1249,7 @@ async def api_case_farm(req: CaseOpenRequest):
 
     reward_type, value, item_id = _roll_prize("farm")
     case_pending[user_id] = {"case": "farm", "reward_type": reward_type, "value": value, "item_id": item_id}
-    
+
     return {"success": True, "reward_type": reward_type, "reward": value if reward_type == "stars" else item_id}
 
 @app.post("/api/cases/claim")
@@ -1310,14 +1321,10 @@ async def api_battle_result(req: BattleResultRequest):
         return {"success": False, "message": "Не время определять победителя"}
     if battle_state["winner_id"] is not None:
         return {"success": False, "message": "Победитель уже определён"}
-
     players = list(battle_state["players"].values())
     if len(players) < 2:
         return {"success": False, "message": "Мало игроков"}
-
     total_pot = sum(p["bet"] for p in players)
-
-    # Победитель — случайно, пропорционально ставке
     r = random.uniform(0, total_pot)
     acc = 0
     winner = players[-1]
@@ -1326,14 +1333,11 @@ async def api_battle_result(req: BattleResultRequest):
         if r <= acc:
             winner = p
             break
-
     battle_state["winner_id"] = winner["user_id"]
     battle_state["winner_name"] = winner["name"]
     battle_state["winner_bet"] = winner["bet"]
     battle_state["payout"] = total_pot
     battle_state["multiplier"] = round(total_pot / winner["bet"], 2) if winner["bet"] > 0 else 1.0
-
-    # Начисление произойдёт в sync_battle_state по таймеру (не здесь!)
     return {"success": True, "winner_id": winner["user_id"], "winner_name": winner["name"]}
 
 @app.get("/api/inventory")
@@ -1363,9 +1367,6 @@ async def api_get_inventory(init_data: str = ""):
             })
     return {"items": items}
 
-class SellRequest(AuthedRequest):
-    item_id: str
-
 @app.post("/api/sell")
 async def api_sell(req: SellRequest):
     user_id = resolve_user(req)
@@ -1378,9 +1379,6 @@ async def api_sell(req: SellRequest):
     if success:
         return {"success": True, "message": f"✅ Вы продали {ITEMS[item_id]['name']} и получили {sell_price} ⭐", "balance": new_balance}
     return {"success": False, "message": "❌ У вас нет такого предмета!"}
-
-class WithdrawRequest(AuthedRequest):
-    item_id: str
 
 @app.post("/api/withdraw")
 async def api_withdraw(req: WithdrawRequest):
@@ -1412,9 +1410,6 @@ async def api_withdraw(req: WithdrawRequest):
             print(f"Ошибка отправки админу: {e}")
         return {"success": True, "message": f"✅ Заявка на вывод {item_name} создана! Админ свяжется с вами."}
     return {"success": False, "message": "❌ У вас нет такого предмета!"}
-
-class TopupRequest(AuthedRequest):
-    amount: int
 
 @app.post("/api/topup")
 async def api_topup(req: TopupRequest):
@@ -1448,9 +1443,6 @@ async def api_market():
         })
     return {"items": items}
 
-class BuyRequest(AuthedRequest):
-    item_id: str
-
 @app.post("/api/market/buy")
 async def api_market_buy(req: BuyRequest):
     user_id = resolve_user(req)
@@ -1463,7 +1455,6 @@ async def api_market_buy(req: BuyRequest):
     if success:
         return {"success": True, "message": f"✅ Вы купили {ITEMS[item_id]['name']} за {ITEMS[item_id]['price']} ⭐!", "balance": new_balance}
     return {"success": False, "message": f"❌ Недостаточно звёзд (нужно {ITEMS[item_id]['price']} ⭐)", "balance": new_balance}
-
 
 # --- ЗАПУСК ---
 async def main():
