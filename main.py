@@ -673,8 +673,8 @@ async def api_battle_status(user_id: int = 0):
 async def api_battle_bet(req: BattleBetRequest):
     sync_battle_state()
     user_id = resolve_user(req)
-   if user_id is None:
-       return {"success": False, "message": "Невалидная авторизация"}
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     bet = max(1, min(req.bet, 5000))
 
