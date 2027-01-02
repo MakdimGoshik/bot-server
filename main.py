@@ -313,14 +313,32 @@ def sync_battle_state():
             battle_state["phase"] = "waiting"
             battle_state["countdown_end"] = 0.0
 
-    elif phase == "animating" and now >= battle_state["anim_end"]:
-        if not battle_state["credited"] and battle_state["winner_id"]:
-            w_id = battle_state["winner_id"]
-            new_bal = get_balance(w_id) + battle_state["payout"]
-            update_balance(w_id, new_bal)
-            battle_state["credited"] = True
-        battle_state["phase"] = "finished"
-        battle_state["finished_at"] = now
+  elif phase == "animating" and now >= battle_state["anim_end"]:
+    if battle_state["winner_id"] is None:
+        # Фронт не прислал результат — выбираем победителя сами
+        players = list(battle_state["players"].values())
+        if len(players) >= 2:
+            total_pot = sum(p["bet"] for p in players)
+            r = random.uniform(0, total_pot)
+            acc = 0
+            winner = players[-1]
+            for p in players:
+                acc += p["bet"]
+                if r <= acc:
+                    winner = p
+                    break
+            battle_state["winner_id"] = winner["user_id"]
+            battle_state["winner_name"] = winner["name"]
+            battle_state["winner_bet"] = winner["bet"]
+            battle_state["payout"] = total_pot
+            battle_state["multiplier"] = round(total_pot / winner["bet"], 2) if winner["bet"] > 0 else 1.0
+    if not battle_state["credited"] and battle_state["winner_id"]:
+        w_id = battle_state["winner_id"]
+        new_bal = get_balance(w_id) + battle_state["payout"]
+        update_balance(w_id, new_bal)
+        battle_state["credited"] = True
+    battle_state["phase"] = "finished"
+    battle_state["finished_at"] = now
 
     elif phase == "finished" and now >= battle_state["finished_at"] + 5.0:
         battle_state["phase"] = "waiting"
