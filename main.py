@@ -341,12 +341,19 @@ def sync_battle_state():
                     if r <= acc:
                         winner = p
                         break
-                battle_state["winner_id"] = winner["user_id"]
-                battle_state["winner_name"] = winner["name"]
-                battle_state["winner_bet"] = winner["bet"]
-                battle_state["payout"] = total_pot
-                battle_state["multiplier"] = round(total_pot / winner["bet"], 2) if winner["bet"] > 0 else 1.0
-        if not battle_state["credited"] and battle_state["winner_id"]:
+               battle_state["winner_id"] = winner["user_id"]
+               battle_state["winner_name"] = winner["name"]
+               battle_state["winner_bet"] = winner["bet"]
+               battle_state["payout"] = total_pot
+               battle_state["multiplier"] = round(total_pot / winner["bet"], 2) if winner["bet"] > 0 else 1.0
+               acc2 = 0
+               for p in players:
+                   pct = (p["bet"] / total_pot) * 100 if total_pot > 0 else 0
+                   if p["user_id"] == winner["user_id"]:
+                       battle_state["stop_x"] = acc2 + pct / 2
+                       break
+                   acc2 += pct
+       if not battle_state["credited"] and battle_state["winner_id"]:
             w_id = battle_state["winner_id"]
             new_bal = get_balance(w_id) + battle_state["payout"]
             update_balance(w_id, new_bal)
@@ -1338,6 +1345,13 @@ async def api_battle_result(req: BattleResultRequest):
     battle_state["winner_bet"] = winner["bet"]
     battle_state["payout"] = total_pot
     battle_state["multiplier"] = round(total_pot / winner["bet"], 2) if winner["bet"] > 0 else 1.0
+    acc2 = 0
+    for p in players:
+        pct = (p["bet"] / total_pot) * 100 if total_pot > 0 else 0
+        if p["user_id"] == winner["user_id"]:
+            battle_state["stop_x"] = acc2 + pct / 2
+            break
+        acc2 += pct
     return {"success": True, "winner_id": winner["user_id"], "winner_name": winner["name"]}
 
 @app.get("/api/inventory")
