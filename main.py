@@ -7,6 +7,10 @@ from datetime import datetime, timedelta
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+import json
+import hmac
+import hashlib
+from urllib.parse import parse_qsl
 
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart, Command
@@ -23,6 +27,35 @@ ADMIN_ID = 5769567291
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
+
+def validate_init_data(init_data: str):
+    if not init_data:
+        return None
+    try:
+        parsed = dict(parse_qsl(init_data, strict_parsing=True))
+        received_hash = parsed.pop("hash", None)
+        if not received_hash:
+            return None
+        data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(parsed.items()))
+        secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+        calc_hash = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(calc_hash, received_hash):
+            return None
+        user = json.loads(parsed["user"]) if "user" in parsed else None
+        if not user or "id" not in user:
+            return None
+        return {"user": user}
+    except Exception:
+        return None
+
+class AuthedRequest(BaseModel):
+    init_data: str
+
+def resolve_user(req: AuthedRequest):
+    auth = validate_init_data(req.init_data)
+    if not auth:
+        return None
+    return auth["user"]["id"]
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL не задан в переменных окружения")
@@ -168,43 +201,38 @@ init_db()
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-class UpgradeRequest(BaseModel):
-    user_id: int
+class UpgradeRequest(AuthedRequest):
     chance: int
     bet: int
-    item_id: str
-    mode: str
+    item_id: str = "upgrade"
+    mode: str = "stars"
 
-class CrashStartRequest(BaseModel):
-    user_id: int
+class CrashStartRequest(AuthedRequest):
     bet: int
 
-class CrashCashoutRequest(BaseModel):
-    user_id: int
+class CrashCashoutRequest(AuthedRequest):
+    pass
 
-class RouletteRequest(BaseModel):
-    user_id: int
+class RouletteRequest(AuthedRequest):
     bet: int
-    sector: int
+    sector: int = -1
 
-class StepLuckStartRequest(BaseModel):
-    user_id: int
+class StepLuckStartRequest(AuthedRequest):
     bet: int
     difficulty: str
 
-class StepLuckStepRequest(BaseModel):
-    user_id: int
+class StepLuckStepRequest(AuthedRequest):
+    pass
 
-class StepLuckCashoutRequest(BaseModel):
-    user_id: int
+class StepLuckCashoutRequest(AuthedRequest):
+    pass
 
-class BattleBetRequest(BaseModel):
-    user_id: int
+class BattleBetRequest(AuthedRequest):
     bet: int
     name: str = "Игрок"
 
-class BattleCancelRequest(BaseModel):
-    user_id: int
+class BattleCancelRequest(AuthedRequest):
+    pass
 
 # ====== СЕКТОРА РУЛЕТКИ ======
 SECTORS = (
@@ -1063,12 +1091,11 @@ async def cmd_give(message: Message):
     update_balance(target_id, new_balance)
     await message.answer(f"✅ Выдано {amount} ⭐ пользователю {target_id}.\nНовый баланс: {new_balance} ⭐")
 
-class BattleResultRequest(BaseModel):
-    user_id: int
-    stop_x: float
-    winner_idx: int = -1
-class CaseOpenRequest(BaseModel):
-    user_id: int
+class BattleResultRequest(AuthedRequest):
+    stop_x: float = 50.0
+
+class CaseOpenRequest(AuthedRequest):
+    pass
 
 def _case_prize_pool(case_type: str):
     if case_type == "daily":
@@ -1274,13 +1301,14 @@ async def api_get_inventory(user_id: int):
             })
     return {"items": items}
 
-class SellRequest(BaseModel):
-    user_id: int
+class SellRequest(AuthedRequest):
     item_id: str
 
 @app.post("/api/sell")
 async def api_sell(req: SellRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     item_id = req.item_id
     if item_id not in ITEMS:
         return {"success": False, "message": "Нет такого предмета"}
@@ -1289,13 +1317,14 @@ async def api_sell(req: SellRequest):
         return {"success": True, "message": f"✅ Вы продали {ITEMS[item_id]['name']} и получили {sell_price} ⭐", "balance": new_balance}
     return {"success": False, "message": "❌ У вас нет такого предмета!"}
 
-class WithdrawRequest(BaseModel):
-    user_id: int
+class WithdrawRequest(AuthedRequest):
     item_id: str
 
 @app.post("/api/withdraw")
 async def api_withdraw(req: WithdrawRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     item_id = req.item_id
     if item_id not in ITEMS:
         return {"success": False, "message": "Нет такого предмета"}
@@ -1322,12 +1351,14 @@ async def api_withdraw(req: WithdrawRequest):
         return {"success": True, "message": f"✅ Заявка на вывод {item_name} создана! Админ свяжется с вами."}
     return {"success": False, "message": "❌ У вас нет такого предмета!"}
 
-class TopupRequest(BaseModel):
-    user_id: int
+class TopupRequest(AuthedRequest):
     amount: int
 
 @app.post("/api/topup")
 async def api_topup(req: TopupRequest):
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     amount = req.amount
     if amount not in (10, 50, 100):
         return {"success": False, "message": "Неверная сумма"}
@@ -1355,13 +1386,14 @@ async def api_market():
         })
     return {"items": items}
 
-class BuyRequest(BaseModel):
-    user_id: int
+class BuyRequest(AuthedRequest):
     item_id: str
 
 @app.post("/api/market/buy")
 async def api_market_buy(req: BuyRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     item_id = req.item_id
     if item_id not in ITEMS:
         return {"success": False, "message": "Нет такого предмета"}
