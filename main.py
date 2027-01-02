@@ -312,21 +312,36 @@ def sync_battle_state():
     phase = battle_state["phase"]
 
     if phase == "countdown" and now >= battle_state["countdown_end"]:
-        players = battle_state["players"]
-        if len(players) >= 2:
-            battle_state["winner_id"] = None
-            battle_state["winner_name"] = None
-            battle_state["winner_bet"] = 0
-            battle_state["payout"] = 0
-            battle_state["multiplier"] = 1.65
-            battle_state["stop_x"] = 50.0
-            battle_state["stop_y"] = 50.0
-            battle_state["phase"] = "animating"
-            battle_state["anim_end"] = now + 10.0
-            battle_state["credited"] = False
-        else:
-            battle_state["phase"] = "waiting"
-            battle_state["countdown_end"] = 0.0
+    players = battle_state["players"]
+    if len(players) >= 2:
+        p_list = list(players.values())
+        total_pot = sum(p["bet"] for p in p_list)
+        r = random.uniform(0, total_pot)
+        acc = 0
+        winner = p_list[-1]
+        for p in p_list:
+            acc += p["bet"]
+            if r <= acc:
+                winner = p
+                break
+        battle_state["winner_id"] = winner["user_id"]
+        battle_state["winner_name"] = winner["name"]
+        battle_state["winner_bet"] = winner["bet"]
+        battle_state["payout"] = total_pot
+        battle_state["multiplier"] = round(total_pot / winner["bet"], 2) if winner["bet"] > 0 else 1.0
+        acc2 = 0
+        for p in p_list:
+            pct = (p["bet"] / total_pot) * 100 if total_pot > 0 else 0
+            if p["user_id"] == winner["user_id"]:
+                battle_state["stop_x"] = acc2 + pct / 2
+                break
+            acc2 += pct
+        battle_state["phase"] = "animating"
+        battle_state["anim_end"] = now + 10.0
+        battle_state["credited"] = False
+    else:
+        battle_state["phase"] = "waiting"
+        battle_state["countdown_end"] = 0.0
 
     elif phase == "animating" and now >= battle_state["anim_end"]:
         if battle_state["winner_id"] is None:
