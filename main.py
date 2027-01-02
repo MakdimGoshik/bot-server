@@ -13,9 +13,9 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery
 
 # ====== НАСТРОЙКИ ======
-BOT_TOKEN = os.environ.get("8765870958:AAHIjtO3w6yBGLh4Q5d6odcmEPAb5arzG6Y")
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
 if not BOT_TOKEN:
-    raise RuntimeError("8765870958:AAHIjtO3w6yBGLh4Q5d6odcmEPAb5arzG6Y")
+   raise RuntimeError("BOT_TOKEN не задан в переменных окружения")
 CHANNEL_ID = -1004410903830
 CHANNEL_URL = "https://t.me/Makdim_shop_bot_kanal"
 ADMIN_ID = 5769567291
