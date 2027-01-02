@@ -448,7 +448,9 @@ def generate_crash_point():
 @app.post("/api/crash/start")
 async def crash_start(req: CrashStartRequest):
     global crash_state
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     bet = max(2, min(req.bet, 5000))
     balance = get_balance(user_id)
@@ -473,7 +475,9 @@ async def crash_start(req: CrashStartRequest):
 @app.post("/api/crash/cashout")
 async def crash_cashout(req: CrashCashoutRequest):
     global crash_state
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     if not crash_state["active"]:
         return {"success": False, "message": "Раунд не активен"}
     if user_id not in crash_state["players"]:
@@ -504,7 +508,9 @@ async def crash_status():
 
 @app.post("/api/roulette/spin")
 async def roulette_spin(req: RouletteRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     bet = max(2, min(req.bet, 5000))
     balance = get_balance(user_id)
@@ -543,7 +549,9 @@ async def roulette_spin(req: RouletteRequest):
 
 @app.post("/api/stepluck/start")
 async def stepluck_start(req: StepLuckStartRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     bet = max(2, min(req.bet, 5000))
     balance = get_balance(user_id)
@@ -573,7 +581,9 @@ async def stepluck_start(req: StepLuckStartRequest):
 
 @app.post("/api/stepluck/step")
 async def stepluck_step(req: StepLuckStepRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     st = step_state.get(user_id)
     if not st or not st.get("active"):
@@ -626,7 +636,9 @@ async def stepluck_step(req: StepLuckStepRequest):
 
 @app.post("/api/stepluck/cashout")
 async def stepluck_cashout(req: StepLuckCashoutRequest):
-    user_id = req.user_id
+    user_id = resolve_user(req)
+    if user_id is None:
+        return {"success": False, "message": "Невалидная авторизация"}
     update_last_active(user_id)
     st = step_state.get(user_id)
     if not st or not st.get("active"):
