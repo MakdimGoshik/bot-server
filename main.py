@@ -13,7 +13,9 @@ from aiogram.filters import CommandStart, Command
 from aiogram.types import Message, LabeledPrice, PreCheckoutQuery, ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery
 
 # ====== НАСТРОЙКИ ======
-BOT_TOKEN = "8765870958:AAHYzxAjNbnk4sGRIfMAAKIlwIUvRpjmOOM"
+BOT_TOKEN = os.environ.get("8765870958:AAHIjtO3w6yBGLh4Q5d6odcmEPAb5arzG6Y")
+if not BOT_TOKEN:
+    raise RuntimeError("8765870958:AAHIjtO3w6yBGLh4Q5d6odcmEPAb5arzG6Y")
 CHANNEL_ID = -1004410903830
 CHANNEL_URL = "https://t.me/Makdim_shop_bot_kanal"
 ADMIN_ID = 5769567291
@@ -22,6 +24,8 @@ ADMIN_ID = 5769567291
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL не задан в переменных окружения")
 
 ITEMS = {
     "diamond": {"name": "Алмаз 💎", "price": 100},
