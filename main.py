@@ -396,8 +396,12 @@ async def api_online():
     conn.close()
     return {"online": total}
 
-@app.get("/api/balance/{user_id}")
-async def api_get_balance(user_id: int):
+@app.get("/api/balance")
+async def api_get_balance(init_data: str = ""):
+    auth = validate_init_data(init_data)
+    if not auth:
+        return {"success": False, "message": "Невалидная авторизация"}
+    user_id = auth["user"]["id"]
     update_last_active(user_id)
     return {"balance": get_balance(user_id)}
 
@@ -1278,8 +1282,12 @@ async def api_battle_result(req: BattleResultRequest):
 
     return {"success": True, "winner_id": winner["user_id"], "winner_name": winner["name"]}
 
-@app.get("/api/inventory/{user_id}")
-async def api_get_inventory(user_id: int):
+@app.get("/api/inventory")
+async def api_get_inventory(init_data: str = ""):
+    auth = validate_init_data(init_data)
+    if not auth:
+        return {"success": False, "message": "Невалидная авторизация", "items": []}
+    user_id = auth["user"]["id"]
     update_last_active(user_id)
     conn = psycopg2.connect(DATABASE_URL)
     cursor = conn.cursor()
